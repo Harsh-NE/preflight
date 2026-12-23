@@ -1,0 +1,23 @@
+{
+  "name": "preflight",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Crash-test your AI app's bill before you ship.",
+  "bin": {
+    "preflight": "./src/bin.ts"
+  },
+  "scripts": {
+    "dev": "tsx src/bin.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@preflight/core": "workspace:*",
+    "commander": "^15.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3"
+  }
+}

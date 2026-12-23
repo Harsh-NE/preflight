@@ -1,0 +1,98 @@
+// Day-one spike (SRD section 12, phase 0): does a disconnected user stop the AI bill?
+//
+// Local:     pnpm proxy            (terminal 1)
+//            pnpm sample           (terminal 2, with apps/sample-app/.env.local from .env.example)
+//            pnpm spike            (terminal 3)
+// Deployed:  pnpm spike --app https://your-app.example --control https://your-app.example/api/preflight-control
+//
+// For each variant it opens a streamed answer, reads 3 chunks, hangs up, then watches the
+// mock provider for 3 seconds. Chunks generated after the hang-up are money spent on nobody.
+
+type Call = { at: number; chunks: number; closedEarly: boolean };
+type Metrics = { chunks: number; closedEarly: number; requests: number; uncappedRequests: number; recent: Call[] };
+
+// Count only the upstream calls this run started: a stream left running by an earlier
+// run keeps generating, and must not be blamed on this one.
+const chunksSince = (m: Metrics, start: number) => m.recent.filter((c) => c.at >= start).reduce((s, c) => s + c.chunks, 0);
+const closedSince = (m: Metrics, start: number) => m.recent.filter((c) => c.at >= start && c.closedEarly).length;
+
+function arg(name: string, fallback: string) {
+  const i = process.argv.indexOf(`--${name}`);
+  return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback;
+}
+
+const APP = arg("app", "http://localhost:3000").replace(/\/$/, "");
+const CONTROL = arg("control", "http://127.0.0.1:4100/__preflight").replace(/\/$/, "");
+const WATCH_MS = Number(arg("watch-ms", "3000"));
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function control<T>(action: string, body?: object): Promise<T> {
+  const res = await fetch(`${CONTROL}/${action}`, {
+    method: body ? "POST" : "GET",
+    headers: { "content-type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) throw new Error(`control ${action} -> HTTP ${res.status}`);
+  return res.json() as Promise<T>;
+}
+
+async function run(label: string, guards: string) {
+  await control("reset", {});
+  await control("mode", { chunkIntervalMs: 25, uncappedTokens: 400 });
+  const runStart = Date.now();
+
+  const ac = new AbortController();
+  const res = await fetch(`${APP}/api/chat`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-preflight-guards": guards },
+    body: JSON.stringify({ messages: [{ role: "user", content: "Write a very long study guide on recursion." }] }),
+    signal: ac.signal,
+  });
+  if (!res.ok || !res.body) throw new Error(`${label}: app answered HTTP ${res.status}`);
+
+  const reader = res.body.getReader();
+  let received = 0;
+  const t0 = Date.now();
+  while (received < 3 && Date.now() - t0 < 15_000) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value && value.length) received++;
+  }
+  const before = await control<Metrics>("metrics");
+  ac.abort();
+  await sleep(WATCH_MS);
+  const after = await control<Metrics>("metrics");
+  const leaked = chunksSince(after, runStart) - chunksSince(before, runStart);
+  return { label, guards: guards || "(none)", received, leaked, closedEarly: closedSince(after, runStart), pass: leaked <= 1 };
+}
+
+const results = [];
+try {
+  await control("health");
+} catch (e) {
+  console.error(`Cannot reach the mock provider's control endpoint at ${CONTROL}: ${(e as Error).message}`);
+  process.exit(2);
+}
+
+results.push(await run("vulnerable route", ""));
+results.push(await run("with abort-signal fix", "abort-signal"));
+
+console.log(`\nZOMBIE STREAM SPIKE  app=${APP}  watch=${WATCH_MS} ms after disconnect\n`);
+for (const r of results) {
+  console.log(
+    `${r.pass ? "PASS" : "FAIL"}  ${r.label.padEnd(24)} guards=${r.guards.padEnd(13)} chunks before hang-up=${r.received}  chunks after=${r.leaked}  upstream closed early=${r.closedEarly}`,
+  );
+}
+
+const [vuln, fixed] = results;
+console.log("");
+if (!vuln.pass && fixed.pass) {
+  console.log("RESULT: probe works here. The vulnerable route leaks, the fix stops it.");
+  process.exit(0);
+} else if (!vuln.pass && !fixed.pass) {
+  console.log("RESULT: the fix did not stop generation. This runtime likely does not pass client disconnects to req.signal (platform finding, FR-P9).");
+  process.exit(1);
+} else {
+  console.log("RESULT: the vulnerable route did not leak. Check that the route keeps reading the upstream stream after the client leaves.");
+  process.exit(1);
+}

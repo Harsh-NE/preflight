@@ -1,0 +1,23 @@
+{
+  "name": "@preflight/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Preflight engine: mock provider, probes, scanner, guards (no UI).",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "proxy": "tsx src/proxy/server.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "tsx --test src/**/*.test.ts"
+  },
+  "dependencies": {
+    "js-tiktoken": "^1.0.21"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3"
+  }
+}
