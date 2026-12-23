@@ -12,7 +12,7 @@
     "proxy": "pnpm --filter @preflight/core proxy",
     "sample": "pnpm --filter sample-app dev",
     "spike": "tsx scripts/zombie-spike.ts",
-    "typecheck": "pnpm -r typecheck",
+    "typecheck": "tsc -p tsconfig.json && pnpm -r typecheck",
     "test": "pnpm -r test"
   },
   "pnpm": {

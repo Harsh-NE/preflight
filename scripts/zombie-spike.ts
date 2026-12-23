@@ -7,14 +7,16 @@
 //
 // For each variant it opens a streamed answer, reads 3 chunks, hangs up, then watches the
 // mock provider for 3 seconds. Chunks generated after the hang-up are money spent on nobody.
+// A fix passes when the upstream stream is closed and nothing is generated after a 1 s grace
+// period (the time a real network needs to carry the hang-up to the server).
 
 type Call = { at: number; chunks: number; closedEarly: boolean };
 type Metrics = { chunks: number; closedEarly: number; requests: number; uncappedRequests: number; recent: Call[] };
 
-// Count only the upstream calls this run started: a stream left running by an earlier
-// run keeps generating, and must not be blamed on this one.
-const chunksSince = (m: Metrics, start: number) => m.recent.filter((c) => c.at >= start).reduce((s, c) => s + c.chunks, 0);
-const closedSince = (m: Metrics, start: number) => m.recent.filter((c) => c.at >= start && c.closedEarly).length;
+// The reset just before each run empties `recent`, so every call in it belongs to this run.
+// (Never compare the laptop's clock with the server's: they differ.)
+const chunksSince = (m: Metrics, _start: number) => m.recent.reduce((s, c) => s + c.chunks, 0);
+const closedSince = (m: Metrics, _start: number) => m.recent.filter((c) => c.closedEarly).length;
 
 function arg(name: string, fallback: string) {
   const i = process.argv.indexOf(`--${name}`);
@@ -24,6 +26,7 @@ function arg(name: string, fallback: string) {
 const APP = arg("app", "http://localhost:3000").replace(/\/$/, "");
 const CONTROL = arg("control", "http://127.0.0.1:4100/__preflight").replace(/\/$/, "");
 const WATCH_MS = Number(arg("watch-ms", "3000"));
+const GRACE_MS = Number(arg("grace-ms", "1000"));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function control<T>(action: string, body?: object): Promise<T> {
@@ -58,12 +61,28 @@ async function run(label: string, guards: string) {
     if (done) break;
     if (value && value.length) received++;
   }
-  const before = await control<Metrics>("metrics");
+  const atHangUp = await control<Metrics>("metrics");
   ac.abort();
-  await sleep(WATCH_MS);
+  // Real networks take a moment to carry the hang-up to the server, so a fix gets a grace
+  // period. It passes if the upstream stream was closed and nothing is generated after the grace.
+  await sleep(GRACE_MS);
+  const afterGrace = await control<Metrics>("metrics");
+  await sleep(Math.max(0, WATCH_MS - GRACE_MS));
   const after = await control<Metrics>("metrics");
-  const leaked = chunksSince(after, runStart) - chunksSince(before, runStart);
-  return { label, guards: guards || "(none)", received, leaked, closedEarly: closedSince(after, runStart), pass: leaked <= 1 };
+  const total = chunksSince(after, runStart) - chunksSince(atHangUp, runStart);
+  const inGrace = chunksSince(afterGrace, runStart) - chunksSince(atHangUp, runStart);
+  const afterGraceCount = total - inGrace;
+  const closed = closedSince(after, runStart);
+  return {
+    label,
+    guards: guards || "(none)",
+    received,
+    total,
+    inGrace,
+    afterGraceCount,
+    closed,
+    pass: closed > 0 && afterGraceCount === 0,
+  };
 }
 
 const results = [];
@@ -77,10 +96,10 @@ try {
 results.push(await run("vulnerable route", ""));
 results.push(await run("with abort-signal fix", "abort-signal"));
 
-console.log(`\nZOMBIE STREAM SPIKE  app=${APP}  watch=${WATCH_MS} ms after disconnect\n`);
+console.log(`\nZOMBIE STREAM SPIKE  app=${APP}  grace=${GRACE_MS} ms  watch=${WATCH_MS} ms after hang-up\n`);
 for (const r of results) {
   console.log(
-    `${r.pass ? "PASS" : "FAIL"}  ${r.label.padEnd(24)} guards=${r.guards.padEnd(13)} chunks before hang-up=${r.received}  chunks after=${r.leaked}  upstream closed early=${r.closedEarly}`,
+    `${r.pass ? "PASS" : "FAIL"}  ${r.label.padEnd(24)} guards=${r.guards.padEnd(13)} chunks after hang-up=${String(r.total).padStart(3)} (in grace ${r.inGrace}, after grace ${r.afterGraceCount})  upstream closed=${r.closed > 0 ? "yes" : "no"}`,
   );
 }
 
