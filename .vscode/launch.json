@@ -1,0 +1,13 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Run Preflight extension",
+      "type": "extensionHost",
+      "request": "launch",
+      "args": ["--extensionDevelopmentPath=${workspaceFolder}/packages/vscode", "${workspaceFolder}"],
+      "outFiles": ["${workspaceFolder}/packages/vscode/out/**/*.js"],
+      "preLaunchTask": "preflight: build extension"
+    }
+  ]
+}

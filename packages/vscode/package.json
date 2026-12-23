@@ -1,0 +1,76 @@
+{
+  "name": "preflight-vscode",
+  "displayName": "Preflight: fix with review",
+  "description": "Review Preflight's cost-safety fixes inline, Copilot-style: each change backed by a live attack. Accept, decline or edit each one.",
+  "version": "0.1.0",
+  "publisher": "preflight-genhacks",
+  "private": true,
+  "license": "MIT",
+  "type": "commonjs",
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["Linters", "Other"],
+  "main": "./out/extension.js",
+  "activationEvents": ["onView:preflight.changes"],
+  "repository": { "type": "git", "url": "https://github.com/preflight/preflight" },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "tsx --test src/model.test.ts",
+    "package": "pnpm build && vsce package --no-dependencies --allow-missing-repository -o preflight-vscode.vsix"
+  },
+  "contributes": {
+    "commands": [
+      { "command": "preflight.review", "title": "Preflight: Fix with review", "icon": "$(shield)" },
+      { "command": "preflight.acceptAll", "title": "Preflight: Accept all changes", "icon": "$(check-all)" },
+      { "command": "preflight.declineAll", "title": "Preflight: Decline all changes", "icon": "$(close-all)" },
+      { "command": "preflight.verify", "title": "Preflight: Re-run the attacks (verify)", "icon": "$(debug-rerun)" },
+      { "command": "preflight.accept", "title": "Accept", "icon": "$(check)" },
+      { "command": "preflight.decline", "title": "Decline", "icon": "$(close)" },
+      { "command": "preflight.compare", "title": "Compare with original", "icon": "$(diff)" }
+    ],
+    "viewsContainers": {
+      "activitybar": [{ "id": "preflight", "title": "Preflight", "icon": "media/preflight.svg" }]
+    },
+    "views": {
+      "preflight": [{ "id": "preflight.changes", "name": "Fix with review" }]
+    },
+    "viewsWelcome": [
+      {
+        "view": "preflight.changes",
+        "contents": "Preflight attacks your AI app with a $0 mock provider and proposes guards for what it proves.\n\n1. Run `pnpm check` (or `preflight check`) in a terminal.\n2. Review the fixes here:\n[Fix with review](command:preflight.review)\n\nEach change appears in your code with Accept, Decline and Edit."
+      }
+    ],
+    "menus": {
+      "view/title": [
+        { "command": "preflight.review", "when": "view == preflight.changes", "group": "navigation@1" },
+        { "command": "preflight.acceptAll", "when": "view == preflight.changes && preflight.reviewing", "group": "navigation@2" },
+        { "command": "preflight.declineAll", "when": "view == preflight.changes && preflight.reviewing", "group": "navigation@3" },
+        { "command": "preflight.verify", "when": "view == preflight.changes", "group": "navigation@4" }
+      ],
+      "view/item/context": [
+        { "command": "preflight.accept", "when": "view == preflight.changes && viewItem == pendingChange", "group": "inline@1" },
+        { "command": "preflight.decline", "when": "view == preflight.changes && viewItem == pendingChange", "group": "inline@2" },
+        { "command": "preflight.compare", "when": "view == preflight.changes && viewItem =~ /Change$/", "group": "inline@3" }
+      ],
+      "commandPalette": [
+        { "command": "preflight.accept", "when": "false" },
+        { "command": "preflight.decline", "when": "false" },
+        { "command": "preflight.compare", "when": "false" }
+      ]
+    },
+    "configuration": {
+      "title": "Preflight",
+      "properties": {
+        "preflight.project": { "type": "string", "default": "", "description": "Project folder to fix, relative to the workspace (default: the folder holding preflight.config.json)." },
+        "preflight.cliCommand": { "type": "string", "default": "", "description": "Command that runs the Preflight CLI (default: `pnpm -s preflight` when the workspace has that script, else `npx preflight`)." }
+      }
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/vscode": "~1.90.0",
+    "@vscode/vsce": "^4.1.1",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3"
+  }
+}

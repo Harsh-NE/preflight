@@ -10,10 +10,11 @@
   "scripts": {
     "proxy": "tsx src/proxy/server.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "tsx --test src/**/*.test.ts"
+    "test": "tsx --test src/proxy/*.test.ts src/discover/*.test.ts src/fix/*.test.ts"
   },
   "dependencies": {
     "js-tiktoken": "^1.0.21",
+    "ts-morph": "^29.1.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

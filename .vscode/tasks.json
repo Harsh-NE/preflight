@@ -1,0 +1,4 @@
+{
+  "version": "2.0.0",
+  "tasks": [{ "label": "preflight: build extension", "type": "shell", "command": "pnpm --filter preflight-vscode build", "problemMatcher": "$tsc" }]
+}

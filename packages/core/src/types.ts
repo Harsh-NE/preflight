@@ -1,4 +1,5 @@
 // Shared contract between the engine, the CLI and the web runner (SRD section 11).
+import type { ScanFinding, ScanResult } from "./discover/types.ts";
 
 export type FailureId =
   | "rate-limit"
@@ -89,6 +90,8 @@ export interface ProbeResult {
   statuses: Record<number, number>;
   counters: ProbeCounters;
   evidence: string;
+  /** The line of code the scanner blames for a failing probe. */
+  cause?: { file: string; line: number; message: string; source: "static" | "ai" };
 }
 
 export interface ExposureBreakdown {
@@ -98,6 +101,10 @@ export interface ExposureBreakdown {
   egressUsdPerRequest: number;
   computeUsdPerRequest: number;
   usdPerHour: number;
+  /** Inputs to the formula, so a later run can price the same attack under new limits. */
+  promptTokensPerCall?: number;
+  outputTokensPerCall?: number;
+  aiCallsPerRequest?: number;
   /** Shown beside the number so anyone can redo it by hand. */
   formula: string;
   assumptions: string[];
@@ -108,6 +115,8 @@ export interface RouteReport {
   stream: boolean;
   probes: ProbeResult[];
   exposure?: ExposureBreakdown;
+  /** Static (and AI-reviewed) findings for this route. */
+  findings?: ScanFinding[];
 }
 
 export interface CheckReport {
@@ -118,6 +127,11 @@ export interface CheckReport {
   durationMs: number;
   prices: { asOf: string; verified: boolean; model: string };
   routes: RouteReport[];
+  /** Static scan of the project, when it ran. */
+  scan?: Pick<ScanResult, "filesScanned" | "skipped" | "unresolved" | "findings" | "durationMs" | "blocksLiveTest"> & {
+    routesFound: number;
+    ai?: { model: string; added: number; discarded: { findingId: string; reason: string }[]; tokens: { input: number; output: number } };
+  };
   /** Problems that stopped part of the run (app did not start, proxy unreachable...). */
   errors: string[];
   summary: { pass: number; fail: number; inconclusive: number; skip: number };

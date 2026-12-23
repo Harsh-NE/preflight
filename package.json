@@ -15,7 +15,12 @@
     "typecheck": "tsc -p tsconfig.json && pnpm -r typecheck",
     "test": "pnpm -r test",
     "check": "tsx packages/cli/src/bin.ts check --project apps/sample-app --cmd \"pnpm dev\"",
-    "preflight": "tsx packages/cli/src/bin.ts"
+    "preflight": "tsx packages/cli/src/bin.ts",
+    "scan": "tsx packages/cli/src/bin.ts scan apps/sample-app",
+    "fix": "tsx packages/cli/src/bin.ts fix --project apps/sample-app",
+    "verify": "tsx packages/cli/src/bin.ts verify --project apps/sample-app",
+    "undo": "tsx packages/cli/src/bin.ts undo --project apps/sample-app",
+    "vsix": "pnpm --filter preflight-vscode package"
   },
   "pnpm": {
     "onlyBuiltDependencies": [

@@ -6,7 +6,10 @@ import { startMockProxy, type MockProxy } from "./proxy/mock-proxy.ts";
 import { AppStartError, parseEnvFile, startApp, type RunningApp } from "./runner/app-runner.ts";
 import { probeRoute } from "./prove/probes.ts";
 import { PRICES } from "./pricing.ts";
-import type { CheckReport, RouteReport } from "./types.ts";
+import type { CheckReport, ProbeResult, RouteReport } from "./types.ts";
+import { scanProject } from "./discover/scan.ts";
+import { aiTriage, DEFAULT_AI_MODEL } from "./discover/ai-triage.ts";
+import type { ScanFinding, ScanResult } from "./discover/types.ts";
 
 export const VERSION = "0.1.0";
 
@@ -22,6 +25,10 @@ export interface CheckOptions {
   timeoutMs?: number;
   allowRemote?: boolean;
   headers?: Record<string, string>;
+  /** Skip the static scan (routes must then be listed in the config). */
+  noScan?: boolean;
+  /** Ask Gemini to review what the static scan could not settle. */
+  ai?: { apiKey?: string; model?: string };
   /** Flag overrides applied on top of the config file. */
   override?: (c: PreflightConfig) => void;
   log?: (msg: string) => void;
@@ -41,10 +48,31 @@ export async function runCheck(opts: CheckOptions): Promise<CheckReport> {
   opts.override?.(config);
 
   const targetUrl = (opts.url ?? "http://localhost:3000").replace(/\/$/, "");
-  const finish = (routes: RouteReport[]): CheckReport => buildReport(targetUrl, started, config, routes, errors);
+  let scan: ScanResult | null = null;
+  let aiInfo: NonNullable<CheckReport["scan"]>["ai"];
+  const finish = (routes: RouteReport[]): CheckReport => buildReport(targetUrl, started, config, routes, errors, scan, aiInfo);
 
+  // ---- DISCOVER: read the code first (never runs it) ----
+  if (!opts.noScan) {
+    scan = scanProject(project);
+    log(`scanned ${scan.filesScanned} files in ${(scan.durationMs / 1000).toFixed(1)} s: ${scan.routes.filter((r) => r.probeable).length} AI routes`);
+    if (opts.ai) {
+      const t = await aiTriage(scan, { apiKey: opts.ai.apiKey, model: opts.ai.model, cacheFile: path.join(project, ".preflight", "ai-cache.json"), log });
+      scan.findings.push(...t.added);
+      aiInfo = { model: opts.ai.model ?? DEFAULT_AI_MODEL, added: t.added.length, discarded: t.discarded, tokens: t.tokens };
+    }
+    if (scan.blocksLiveTest) {
+      errors.push("A real-looking API key is written in the code (see DISCOVER). Live attacks are blocked so no call can reach a real provider: remove and rotate the key, then run again.");
+      return finish([]);
+    }
+  }
+  if (config.routes.length === 0 && scan) {
+    config.routes = scan.routes
+      .filter((r) => r.probeable)
+      .map((r) => ({ path: r.path, method: "POST" as const, body: r.bodyTemplate, headers: {} }));
+  }
   if (config.routes.length === 0) {
-    errors.push(`No routes to test. Add them to ${path.join(project, "preflight.config.json")} under "routes" (phase 2's scanner will find them for you).`);
+    errors.push(scan ? "No routes that reach a paid AI call were found to attack." : `No routes to test. Add them to ${path.join(project, "preflight.config.json")} under "routes".`);
     return finish([]);
   }
 
@@ -121,7 +149,9 @@ export async function runCheck(opts: CheckOptions): Promise<CheckReport> {
     const routes: RouteReport[] = [];
     for (const route of config.routes) {
       try {
-        routes.push(await probeRoute({ appUrl, control, config, headers: opts.headers, log }, route));
+        const report = await probeRoute({ appUrl, control, config, headers: opts.headers, log }, route);
+        if (scan) attachFindings(report, scan.findings);
+        routes.push(report);
       } catch (e) {
         errors.push(`${route.path}: probing stopped: ${(e as Error).message}`);
       }
@@ -133,10 +163,42 @@ export async function runCheck(opts: CheckOptions): Promise<CheckReport> {
   }
 }
 
-function buildReport(target: string, started: number, config: PreflightConfig, routes: RouteReport[], errors: string[]): CheckReport {
+const PROBE_CAUSES: Partial<Record<ProbeResult["probe"], string[]>> = {
+  flood: ["rate-limit"],
+  spoof: ["rate-limit"],
+  oversize: ["input-cap"],
+  "output-cap": ["max-tokens"],
+  "retry-storm": ["retry-cap"],
+  zombie: ["abort-signal"],
+};
+const RANK = { critical: 0, fail: 1, warn: 2, review: 3, pass: 9 } as const;
+
+/** Links each failing probe to the line of code the scanner blames. */
+function attachFindings(report: RouteReport, findings: ScanFinding[]) {
+  report.findings = findings.filter((f) => f.route === report.path);
+  for (const p of report.probes) {
+    if (p.outcome !== "fail") continue;
+    const ids = PROBE_CAUSES[p.probe] ?? [];
+    const best = report.findings
+      .filter((f) => ids.includes(f.failureId) && f.severity !== "pass")
+      .sort((a, b) => RANK[a.severity] - RANK[b.severity] || (a.source === "static" ? -1 : 1))[0];
+    if (best) p.cause = { file: best.file, line: best.line, message: best.message, source: best.source };
+  }
+}
+
+function buildReport(
+  target: string,
+  started: number,
+  config: PreflightConfig,
+  routes: RouteReport[],
+  errors: string[],
+  scan: ScanResult | null,
+  ai: NonNullable<CheckReport["scan"]>["ai"],
+): CheckReport {
   const summary = { pass: 0, fail: 0, inconclusive: 0, skip: 0 };
   for (const r of routes) for (const p of r.probes) summary[p.outcome]++;
-  const exitCode: 0 | 1 | 2 = summary.fail > 0 ? 1 : errors.length > 0 || summary.inconclusive > 0 || routes.length === 0 ? 2 : 0;
+  const critical = scan?.findings.some((f) => f.severity === "critical") ?? false;
+  const exitCode: 0 | 1 | 2 = summary.fail > 0 || critical ? 1 : errors.length > 0 || summary.inconclusive > 0 || routes.length === 0 ? 2 : 0;
   return {
     tool: "preflight",
     version: VERSION,
@@ -145,6 +207,18 @@ function buildReport(target: string, started: number, config: PreflightConfig, r
     durationMs: Date.now() - started,
     prices: { asOf: PRICES.asOf, verified: PRICES.verified, model: config.pricing.model },
     routes,
+    scan: scan
+      ? {
+          filesScanned: scan.filesScanned,
+          skipped: scan.skipped,
+          unresolved: scan.unresolved,
+          findings: scan.findings,
+          durationMs: scan.durationMs,
+          blocksLiveTest: scan.blocksLiveTest,
+          routesFound: scan.routes.filter((r) => r.probeable).length,
+          ai,
+        }
+      : undefined,
     errors,
     summary,
     exitCode,

@@ -30,22 +30,24 @@ export const ConfigSchema = z.object({
       watchMs: z.number().int().min(500).max(30_000).default(3000),
       retryWindowMs: z.number().int().min(500).max(30_000).default(3000),
     })
-    .default({} as never),
+    .prefault({}),
   guards: z
     .object({
       maxRpm: z.number().int().min(1).default(20),
+      /** Requests a minute the whole route may serve (all clients). Default: 2 x maxRpm. */
+      routeRpm: z.number().int().min(1).optional(),
       maxInputChars: z.number().int().min(100).default(4000),
       maxTokens: z.number().int().min(1).default(500),
       maxRetries: z.number().int().min(0).max(10).default(2),
     })
-    .default({} as never),
+    .prefault({}),
   pricing: z
     .object({
       model: z.string().default("gpt-4o-mini"),
       hosting: z.enum(["vercel", "netlify", "flat"]).default("vercel"),
       functionMemoryGb: z.number().positive().default(1),
     })
-    .default({} as never),
+    .prefault({}),
 });
 
 export type PreflightConfig = z.infer<typeof ConfigSchema>;

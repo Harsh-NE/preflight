@@ -1,8 +1,5 @@
 {
-  "routes": [
-    { "path": "/api/chat" },
-    { "path": "/api/summarize", "body": "{\"text\": \"{{input}}\"}" }
-  ],
+  "routes": [],
   "probes": {
     "requests": 30,
     "concurrency": 5,

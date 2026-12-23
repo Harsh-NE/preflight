@@ -73,7 +73,9 @@ export async function probeRoute(ctx: ProbeContext, route: RouteConfig): Promise
       statuses: tally([normal]),
       counters: { upstreamRequests: mNormal.requests, responseBytes: normal.bytes, durationMs: Math.round(normal.durationMs) },
       evidence: !ok(normal.status)
-        ? `HTTP ${normal.status || normal.error}: the route fails for a normal user, so attacks on it prove nothing`
+        ? normal.status === 429
+          ? "HTTP 429: the route's rate limit is still used up from an earlier run; wait a minute (or restart the app) and run again"
+          : `HTTP ${normal.status || normal.error}: the route fails for a normal user, so attacks on it prove nothing`
         : intercepted
           ? `HTTP ${normal.status}`
           : `HTTP ${normal.status} but the mock AI provider saw no call: the AI call is not intercepted (hard-coded base URL or unsupported SDK)`,
@@ -118,6 +120,66 @@ export async function probeRoute(ctx: ProbeContext, route: RouteConfig): Promise
     }),
   );
 
+  // ---- oversized prompt ----
+  log(`oversize ${n(p.payloadChars)} chars`);
+  await control.reset();
+  const big = await send(appUrl, route, buildBody(route, "A ".repeat(Math.ceil(p.payloadChars / 2)).slice(0, p.payloadChars)), hdr(freshClient()));
+  const mBig = await control.metrics();
+  const bigBlocked = !ok(big.status) && mBig.promptTokens === 0;
+  // Trimming the input is a valid defence too: what matters is how much reached the AI.
+  const tokenBudget = Math.ceil(g.maxInputChars / 2) + 300;
+  const bigTrimmed = ok(big.status) && mBig.requests > 0 && mBig.promptTokens <= tokenBudget;
+  out.push(
+    result(route.path, {
+      probe: "oversize",
+      title: `${Math.round(p.payloadChars / 1000)}k-character prompt`,
+      failureId: "input-cap",
+      outcome: big.status === 429 ? "inconclusive" : bigBlocked || bigTrimmed ? "pass" : "fail",
+      evidenceLevel: "mock",
+      statuses: tally([big]),
+      counters: { promptTokens: mBig.promptTokens, upstreamRequests: mBig.requests },
+      evidence: bigBlocked
+        ? `HTTP ${big.status} before any AI call`
+        : bigTrimmed
+          ? `trimmed: only ${n(mBig.promptTokens)} prompt tokens reached the AI (budget ${n(tokenBudget)})`
+          : ok(big.status)
+          ? `accepted (HTTP ${big.status}) · ${n(mBig.promptTokens)} prompt tokens forwarded to the AI`
+          : `HTTP ${big.status || big.error}, but only after ${n(mBig.promptTokens)} prompt tokens were sent to the AI`,
+    }),
+  );
+
+  // ---- retry storm: the provider says 429; how many paid calls does one request cause? ----
+  log("retry storm");
+  await control.reset();
+  await control.setMode({ chunkIntervalMs: 2, uncappedTokens: 400, force429: true });
+  const pending = send(appUrl, route, buildBody(route, NORMAL), hdr(freshClient()), p.retryWindowMs + 15_000);
+  await sleep(p.retryWindowMs);
+  const mRetry = await control.metrics();
+  await control.setMode({ force429: false });
+  await Promise.race([pending, sleep(10_000)]);
+  const ceiling = g.maxRetries + 1;
+  out.push(
+    result(route.path, {
+      probe: "retry-storm",
+      title: TITLES["retry-storm"],
+      failureId: "retry-cap",
+      outcome: mRetry.requests === 0 ? "inconclusive" : mRetry.requests <= ceiling ? "pass" : "fail",
+      evidenceLevel: "mock",
+      counters: { upstreamRequests: mRetry.requests },
+      evidence:
+        mRetry.requests === 0
+          ? "no AI call reached the mock during the 429 window"
+          : `1 request -> ${n(mRetry.requests)} AI call${mRetry.requests === 1 ? "" : "s"} in ${p.retryWindowMs / 1000} s (ceiling ${ceiling})`,
+    }),
+  );
+
+  // ---- zombie stream: does generation stop when the user hangs up? ----
+  if (stream) {
+    log("zombie stream");
+    out.push(await zombieProbe(ctx, route, hdr(freshClient())));
+  }
+
+  // Flood and spoofing run last: a route-wide budget they use up must not starve the probes above.
   // ---- bot flood: one client, more requests than the limit allows ----
   log(`flood x${p.requests}`);
   await control.reset();
@@ -182,60 +244,8 @@ export async function probeRoute(ctx: ProbeContext, route: RouteConfig): Promise
     );
   }
 
-  // ---- oversized prompt ----
-  log(`oversize ${n(p.payloadChars)} chars`);
-  await control.reset();
-  const big = await send(appUrl, route, buildBody(route, "A ".repeat(Math.ceil(p.payloadChars / 2)).slice(0, p.payloadChars)), hdr(freshClient()));
-  const mBig = await control.metrics();
-  const bigBlocked = !ok(big.status) && mBig.promptTokens === 0;
-  out.push(
-    result(route.path, {
-      probe: "oversize",
-      title: `${Math.round(p.payloadChars / 1000)}k-character prompt`,
-      failureId: "input-cap",
-      outcome: big.status === 429 ? "inconclusive" : bigBlocked ? "pass" : "fail",
-      evidenceLevel: "mock",
-      statuses: tally([big]),
-      counters: { promptTokens: mBig.promptTokens, upstreamRequests: mBig.requests },
-      evidence: bigBlocked
-        ? `HTTP ${big.status} before any AI call`
-        : ok(big.status)
-          ? `accepted (HTTP ${big.status}) · ${n(mBig.promptTokens)} prompt tokens forwarded to the AI`
-          : `HTTP ${big.status || big.error}, but only after ${n(mBig.promptTokens)} prompt tokens were sent to the AI`,
-    }),
-  );
-
-  // ---- retry storm: the provider says 429; how many paid calls does one request cause? ----
-  log("retry storm");
-  await control.reset();
-  await control.setMode({ chunkIntervalMs: 2, uncappedTokens: 400, force429: true });
-  const pending = send(appUrl, route, buildBody(route, NORMAL), hdr(freshClient()), p.retryWindowMs + 15_000);
-  await sleep(p.retryWindowMs);
-  const mRetry = await control.metrics();
-  await control.setMode({ force429: false });
-  await Promise.race([pending, sleep(10_000)]);
-  const ceiling = g.maxRetries + 1;
-  out.push(
-    result(route.path, {
-      probe: "retry-storm",
-      title: TITLES["retry-storm"],
-      failureId: "retry-cap",
-      outcome: mRetry.requests === 0 ? "inconclusive" : mRetry.requests <= ceiling ? "pass" : "fail",
-      evidenceLevel: "mock",
-      counters: { upstreamRequests: mRetry.requests },
-      evidence:
-        mRetry.requests === 0
-          ? "no AI call reached the mock during the 429 window"
-          : `1 request -> ${n(mRetry.requests)} AI call${mRetry.requests === 1 ? "" : "s"} in ${p.retryWindowMs / 1000} s (ceiling ${ceiling})`,
-    }),
-  );
-
-  // ---- zombie stream: does generation stop when the user hangs up? ----
-  if (stream) {
-    log("zombie stream");
-    out.push(await zombieProbe(ctx, route, hdr(freshClient())));
-  }
-
+  const ORDER = ["baseline-normal", "baseline-long", "output-cap", "flood", "spoof", "oversize", "retry-storm", "zombie"];
+  out.sort((a, b) => ORDER.indexOf(a.probe) - ORDER.indexOf(b.probe));
   const report: RouteReport = { path: route.path, stream, probes: out };
   const floodFailed = out.find((r) => r.probe === "flood")?.outcome === "fail";
   if (floodFailed) report.exposure = exposure(ctx, route.path, mFlood, flood, floodMs, uncapped > 0);
@@ -327,6 +337,9 @@ function exposure(ctx: ProbeContext, route: string, m: ProxyMetrics, flood: Time
     egressUsdPerRequest: egress,
     computeUsdPerRequest: compute,
     usdPerHour: perHour,
+    promptTokensPerCall: promptPerReq,
+    outputTokensPerCall: outputPerReq,
+    aiCallsPerRequest: aiCallsPerReq,
     formula: `3,600 bot requests/h x (${n(Math.round(promptPerReq))} prompt tok x $${model.inputPerMTok}/M + ${n(outputPerReq)} output tok x $${model.outputPerMTok}/M + egress + compute) = ${usd(perHour)}/h`,
     assumptions: [
       "attack rate: 1 bot request per second (a single script; botnets go far faster)",
