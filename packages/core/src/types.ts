@@ -62,17 +62,66 @@ export interface ProxyMode {
   chunkIntervalMs: number;
 }
 
-export type ProbeOutcome = "pass" | "fail" | "inconclusive";
+export type ProbeOutcome = "pass" | "fail" | "inconclusive" | "skip";
+
+export type ProbeId = "baseline-normal" | "baseline-long" | "output-cap" | "flood" | "spoof" | "oversize" | "retry-storm" | "zombie";
+
+export interface ProbeCounters {
+  requestsSent?: number;
+  accepted?: number;
+  upstreamRequests?: number;
+  promptTokens?: number;
+  uncappedRequests?: number;
+  maxOutputRequested?: number | null;
+  chunksInGrace?: number;
+  chunksAfterGrace?: number;
+  responseBytes?: number;
+  durationMs?: number;
+}
 
 export interface ProbeResult {
-  probe: string;
+  probe: ProbeId;
+  title: string;
+  route: string;
   failureId: FailureId | "smoke";
   outcome: ProbeOutcome;
   evidenceLevel: EvidenceLevel;
   statuses: Record<number, number>;
-  counters: Partial<ProxyMetrics> & { chunksAfterDisconnect?: number; responseBytes?: number; durationMs?: number };
-  exposurePerHourUsd?: number;
+  counters: ProbeCounters;
   evidence: string;
+}
+
+export interface ExposureBreakdown {
+  route: string;
+  requestsPerHour: number;
+  aiUsdPerRequest: number;
+  egressUsdPerRequest: number;
+  computeUsdPerRequest: number;
+  usdPerHour: number;
+  /** Shown beside the number so anyone can redo it by hand. */
+  formula: string;
+  assumptions: string[];
+}
+
+export interface RouteReport {
+  path: string;
+  stream: boolean;
+  probes: ProbeResult[];
+  exposure?: ExposureBreakdown;
+}
+
+export interface CheckReport {
+  tool: "preflight";
+  version: string;
+  target: string;
+  startedAt: string;
+  durationMs: number;
+  prices: { asOf: string; verified: boolean; model: string };
+  routes: RouteReport[];
+  /** Problems that stopped part of the run (app did not start, proxy unreachable...). */
+  errors: string[];
+  summary: { pass: number; fail: number; inconclusive: number; skip: number };
+  exitCode: 0 | 1 | 2;
 }
 
 export interface FixProposal {

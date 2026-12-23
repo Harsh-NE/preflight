@@ -4,8 +4,8 @@ Crash-test your AI app's bill before you ship. Preflight attacks your running ap
 through a mock AI provider that counts every token and costs $0, then applies guards you approve and
 re-runs the same attacks to prove the fix.
 
-> Status: **phase 0 (scaffold and spike)**. The mock provider, the deliberately vulnerable sample app and the
-> zombie-stream spike work. `preflight check`, `fix` and `scan` arrive in phases 1–3 (see the SRD, section 12).
+> Status: **phase 1 (prove)**. `preflight check` starts your app with a $0 mock AI provider, attacks it and reports
+> what it would cost. `fix` (phase 3) and `scan` (phase 2) are next.
 
 ## Repository layout
 
@@ -65,7 +65,44 @@ RESULT: probe works here. The vulnerable route leaks, the fix stops it.
 Open http://localhost:3000, ask a question and press **Stop**: the mock provider's counters
 (http://127.0.0.1:4100/__preflight/metrics) keep climbing. That is the zombie stream.
 
-## 4. Deploy the demo to Deployxa
+## 4. Run `preflight check`
+
+```bash
+pnpm check
+```
+
+This starts StudyBuddy with the mock provider, runs every probe on the routes listed in
+`apps/sample-app/preflight.config.json`, prints the report and exits with **1** (vulnerable). Takes about 45 s.
+
+Other ways to run it:
+
+```bash
+# any project: point --project at it and give the command that starts it
+pnpm preflight check --project ../my-app --cmd "npm run dev"
+
+# machine-readable report for CI
+pnpm preflight check --project apps/sample-app --cmd "pnpm dev" --json > report.json
+
+# against the hosted demo on Deployxa (its mock provider is inside the container)
+pnpm preflight check --project apps/sample-app --url https://preflight-demo.deployxa.online \
+  --control https://preflight-demo.deployxa.online/api/preflight-control
+
+# watch the hosted demo pass once guards are switched on per request
+pnpm preflight check --project apps/sample-app --url https://preflight-demo.deployxa.online \
+  --control https://preflight-demo.deployxa.online/api/preflight-control --guards abort-signal,max-tokens,retry-cap
+```
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | every probe passed |
+| 1 | at least one probe proved a cost vulnerability |
+| 2 | could not test (app did not start, no routes, route broken for normal users); nothing was proven safe |
+
+Useful flags: `--requests`, `--concurrency`, `--payload-chars`, `--max-rpm`, `--max-retries`, `--model`,
+`--env-file`, `--timeout`, `--verbose`, `--no-color`. Floods larger than 50 requests to a site that is not on
+your machine are refused unless you pass `--allow-remote`.
+
+## 5. Deploy the demo to Deployxa
 
 1. Create a new **private or public GitHub repo** and push this folder:
    ```bash
@@ -86,7 +123,7 @@ Open http://localhost:3000, ask a question and press **Stop**: the mock provider
    pnpm spike --app https://<your-app> --control https://<your-app>/api/preflight-control
    ```
 
-## 5. What to report back
+## 6. What to report back
 
 Send the spike's three result lines from **both** runs (local and Deployxa). The three outcomes mean:
 

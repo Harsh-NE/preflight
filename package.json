@@ -13,10 +13,15 @@
     "sample": "pnpm --filter sample-app dev",
     "spike": "tsx scripts/zombie-spike.ts",
     "typecheck": "tsc -p tsconfig.json && pnpm -r typecheck",
-    "test": "pnpm -r test"
+    "test": "pnpm -r test",
+    "check": "tsx packages/cli/src/bin.ts check --project apps/sample-app --cmd \"pnpm dev\"",
+    "preflight": "tsx packages/cli/src/bin.ts"
   },
   "pnpm": {
-    "onlyBuiltDependencies": ["esbuild", "sharp"]
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "sharp"
+    ]
   },
   "devDependencies": {
     "@types/node": "^22.20.8",

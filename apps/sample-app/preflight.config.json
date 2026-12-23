@@ -1,0 +1,19 @@
+{
+  "routes": [
+    { "path": "/api/chat" },
+    { "path": "/api/summarize", "body": "{\"text\": \"{{input}}\"}" }
+  ],
+  "probes": {
+    "requests": 30,
+    "concurrency": 5,
+    "payloadChars": 50000
+  },
+  "guards": {
+    "maxRpm": 20,
+    "maxRetries": 2
+  },
+  "pricing": {
+    "model": "gpt-4o-mini",
+    "hosting": "vercel"
+  }
+}
