@@ -200,7 +200,7 @@ export function planFixes(scan: ScanResult, last: CheckReport | null, config: Pr
           continue;
         }
         if (first.getProperty(prop) && !first.getProperties().some(Node.isSpreadAssignment)) {
-          plan.manual.push({ route: route.path, file: f.file, line: f.line, failureId: f.failureId, message: `${prop} is set to a conditional value: make it a fixed number` });
+          plan.manual.push({ route: route.path, file: f.file, line: f.line, failureId: f.failureId, message: `${prop} is set, but not to a fixed number: make it one (e.g. ${prop}: ${limits.maxTokens})` });
           continue;
         }
         addProp(f.file, call, 0, `${prop}: ${limits.maxTokens}`, `preflight: ${evidence}`);

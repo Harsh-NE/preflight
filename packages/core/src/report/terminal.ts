@@ -53,6 +53,7 @@ export function renderScan(r: ScanResult, opts: { color: boolean; ai?: { model: 
   for (const route of r.routes) {
     const sinks = route.sinks.map((s) => `${s.provider}${s.stream ? " (stream)" : ""}${s.via.length ? ` via ${s.via.join(" > ")}` : ""}`);
     lines.push(`  ${route.probeable ? p.bold(route.path) : p.dim(route.path)}  ${p.dim(`${route.methods.join(",")} · ${route.file}`)}${sinks.length ? `  -> ${sinks.join(", ")}` : p.dim("  (no paid calls)")}${route.wrapper ? p.dim(`  wrapped by ${route.wrapper}()`) : ""}`);
+    for (const c of route.context ?? []) lines.push(p.dim(`      context: ${c}`));
   }
   lines.push("");
   lines.push(...discoverLines(p, r.findings, { showPass: true }));

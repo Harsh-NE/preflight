@@ -39,7 +39,7 @@ export function renderFix(r: FixResult, opts: { color: boolean; dryRun: boolean;
   const p = painter(opts.color);
   const { plan } = r;
   const lines: string[] = [""];
-  const evidenceNote = r.usedCheck ? `evidence from the check run at ${r.usedCheck.replace("T", " ").slice(0, 16)}` : "no check run found: fixes are based on the static scan only (run `preflight check` first for live evidence)";
+  const evidenceNote = r.usedCheck ? `evidence from the check run at ${new Date(r.usedCheck).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}` : "no check run found: fixes are based on the static scan only (run `preflight check` first for live evidence)";
   lines.push(`${p.bold("FIX")}  ${plan.changes.length} change${plan.changes.length === 1 ? "" : "s"} in ${plan.files.size} file${plan.files.size === 1 ? "" : "s"}${plan.guard?.create ? ` + new ${plan.guard.file}` : ""}  ${p.dim(evidenceNote)}`);
   lines.push("");
   for (const c of plan.changes) {

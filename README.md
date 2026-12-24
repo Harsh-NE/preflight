@@ -95,6 +95,24 @@ pnpm preflight check --project apps/sample-app --cmd "pnpm dev" --ai
 Model: `gemini-3.6-flash` by default; change it with `--ai-model` or `PREFLIGHT_AI_MODEL`.
 Answers are cached in `<project>/.preflight/ai-cache.json` (ignored by git).
 
+### How the scanner decides: PASS only with proof
+
+Every check ends in one of three states. **PASS** means proven safe: a fixed number for `max_tokens` (or a
+same-file `const`, or `Math.min(..., 1000)`), a known rate-limit library or `withPreflight`, a real size
+threshold on the input (not `.length > 0`), or a validation schema with `.max()`. **FAIL** means proven unsafe:
+no cap at all, `max_tokens: undefined` or `null`. **REVIEW** means it could not prove either way: a cap read
+from a lookup table, a custom limiter function or usage quota, options built in another file. A cap that
+applies on one branch only is **WARN**. When unsure it says REVIEW, never PASS, and `preflight check` settles
+each one with live requests.
+
+Two context labels change how to read a route: **resumable streams** (generation continues after a disconnect on
+purpose, so a missing abort signal is REVIEW, not FAIL) and **bring your own key** (each user's own API key pays).
+
+What the scanner knows about each SDK (OpenAI chat and Responses, Anthropic, the Vercel AI SDK, Gemini's legacy
+`startChat`/`sendMessage(Stream)` and `@google/genai`'s `models.generateContent(Stream)`, `chats.create` +
+`sendMessage(Stream)` and `interactions.create`) is a table in `packages/core/src/discover/rules.ts`: a new SDK is
+a new entry. Patterns found in real open-source apps are locked by `fixtures/real-world` and `rules.test.ts`.
+
 ## 5. Run `preflight check`
 
 ```bash
