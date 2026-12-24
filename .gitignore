@@ -9,3 +9,6 @@ dist/
 .DS_Store
 coverage/
 *.tsbuildinfo
+
+# generated at Docker build time by apps/web-runner/build-fixed.ts
+apps/sample-app/app/api/fixed/

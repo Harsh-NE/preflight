@@ -38,12 +38,14 @@ export const ConfigSchema = z.object({
       routeRpm: z.number().int().min(1).optional(),
       maxInputChars: z.number().int().min(100).default(4000),
       maxTokens: z.number().int().min(1).default(500),
+      /** Output cap written for reasoning models: their reasoning tokens count against it too. */
+      maxTokensReasoning: z.number().int().min(1).default(4000),
       maxRetries: z.number().int().min(0).max(10).default(2),
     })
     .prefault({}),
   pricing: z
     .object({
-      model: z.string().default("gpt-4o-mini"),
+      model: z.string().default("gpt-6-luna"),
       hosting: z.enum(["vercel", "netlify", "flat"]).default("vercel"),
       functionMemoryGb: z.number().positive().default(1),
     })

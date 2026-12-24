@@ -135,7 +135,7 @@ function brief(r: ProbeResult): string {
  * The same attack priced under the new limits: the measured prompt per call, the new output cap,
  * one script limited to maxRpm, and at most routeRpm a minute however many fake IPs bots use.
  */
-function afterExposure(before: ExposureBreakdown, after: CheckReport, route: string, routeRpm: number, maxRpm: number) {
+export function afterExposure(before: ExposureBreakdown, after: CheckReport, route: string, routeRpm: number, maxRpm: number) {
   const m = modelPrice(after.prices.model);
   const r = after.routes.find((x) => x.path === route);
   const capped = r?.probes.find((p) => p.probe === "output-cap");

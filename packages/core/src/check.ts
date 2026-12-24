@@ -5,10 +5,10 @@ import { controlReachable, localControl, remoteControl, type ProxyControl } from
 import { startMockProxy, type MockProxy } from "./proxy/mock-proxy.ts";
 import { AppStartError, parseEnvFile, startApp, type RunningApp } from "./runner/app-runner.ts";
 import { probeRoute } from "./prove/probes.ts";
-import { PRICES } from "./pricing.ts";
+import { modelPrice, PRICES } from "./pricing.ts";
 import type { CheckReport, ProbeResult, RouteReport } from "./types.ts";
-import { scanProject } from "./discover/scan.ts";
-import { aiTriage, DEFAULT_AI_MODEL } from "./discover/ai-triage.ts";
+// The scanner (ts-morph + TypeScript, ~100 MB) and the AI review are loaded only when used, so a
+// caller that passes `presetScan` (the hosted runner) never pays for them.
 import type { ScanFinding, ScanResult } from "./discover/types.ts";
 
 export const VERSION = "0.1.0";
@@ -29,6 +29,10 @@ export interface CheckOptions {
   noScan?: boolean;
   /** Ask Gemini to review what the static scan could not settle. */
   ai?: { apiKey?: string; model?: string };
+  /** A scan made earlier (e.g. at build time): used instead of scanning again. */
+  presetScan?: ScanResult;
+  /** Attack only these paths (after discovery), e.g. the web runner's /api/chat. */
+  onlyRoutes?: string[];
   /** Flag overrides applied on top of the config file. */
   override?: (c: PreflightConfig) => void;
   log?: (msg: string) => void;
@@ -55,10 +59,14 @@ export async function runCheck(opts: CheckOptions): Promise<CheckReport> {
   const finish = (routes: RouteReport[]): CheckReport => buildReport(targetUrl, started, config, routes, errors, scan, aiInfo);
 
   // ---- DISCOVER: read the code first (never runs it) ----
-  if (!opts.noScan) {
+  if (opts.presetScan) {
+    scan = opts.presetScan;
+  } else if (!opts.noScan) {
+    const { scanProject } = await import("./discover/scan.ts");
     scan = scanProject(project);
     log(`scanned ${scan.filesScanned} files in ${(scan.durationMs / 1000).toFixed(1)} s: ${scan.routes.filter((r) => r.probeable).length} AI routes`);
     if (opts.ai) {
+      const { aiTriage, DEFAULT_AI_MODEL } = await import("./discover/ai-triage.ts");
       const t = await aiTriage(scan, { apiKey: opts.ai.apiKey, model: opts.ai.model, cacheFile: path.join(project, ".preflight", "ai-cache.json"), log });
       scan.findings.push(...t.added);
       aiInfo = { model: opts.ai.model ?? DEFAULT_AI_MODEL, added: t.added.length, discarded: t.discarded, tokens: t.tokens };
@@ -73,6 +81,7 @@ export async function runCheck(opts: CheckOptions): Promise<CheckReport> {
       .filter((r) => r.probeable)
       .map((r) => ({ path: r.path, method: "POST" as const, body: r.bodyTemplate, headers: {} }));
   }
+  if (opts.onlyRoutes) config.routes = config.routes.filter((r) => opts.onlyRoutes!.includes(r.path));
   if (config.routes.length === 0) {
     errors.push(scan ? "No routes that reach a paid AI call were found to attack." : `No routes to test. Add them to ${path.join(project, "preflight.config.json")} under "routes".`);
     return finish([]);
@@ -217,7 +226,7 @@ function buildReport(
     target,
     startedAt: new Date(started).toISOString(),
     durationMs: Date.now() - started,
-    prices: { asOf: PRICES.asOf, verified: PRICES.verified, model: config.pricing.model },
+    prices: { asOf: PRICES.asOf, verified: modelPrice(config.pricing.model).verified, model: config.pricing.model },
     routes,
     scan: scan
       ? {

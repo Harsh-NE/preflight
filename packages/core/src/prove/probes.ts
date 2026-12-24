@@ -351,7 +351,7 @@ function exposure(ctx: ProbeContext, route: string, m: ProxyMetrics, flood: Time
     assumptions: [
       "attack rate: 1 bot request per second (a single script; botnets go far faster)",
       uncapped ? `no output cap, so each answer is priced at ${cfg.model}'s maximum of ${n(model.maxOutputTokens)} tokens, which the code allows` : `output priced at the route's cap of ${n(outputPerReq)} tokens`,
-      `prices as of ${PRICES.asOf}${PRICES.verified ? "" : " (not yet verified against the providers' pages)"}; hosting: ${cfg.hosting}`,
+      `prices as of ${PRICES.asOf}${modelPrice(cfg.model).verified ? "" : " (not yet verified against the provider's page)"}${modelPrice(cfg.model).note ? `; ${cfg.model} ${modelPrice(cfg.model).note}` : ""}; hosting: ${cfg.hosting}`,
     ],
   };
 }

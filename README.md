@@ -248,6 +248,37 @@ refuses to start if a file changed after the plan was made. Settings: `preflight
    PREFLIGHT_CONTROL_TOKEN=<your secret> pnpm spike --app https://<your-app> --control https://<your-app>/api/preflight-control
    ```
 
+## 6b. The hosted `/run` page (Phase 4)
+
+`https://<your-app>/run` lets anyone watch the whole loop without installing anything: it attacks StudyBuddy's three
+AI routes, then the same attacks on the routes `preflight fix` wrote, and shows before and after (8 FAIL to 0 FAIL,
+about $231/hour to $2.64/hour at gpt-6-luna prices, in about 90 seconds). Everything else on the domain is StudyBuddy.
+
+How it is built (one container, 512 MB):
+
+- **At build time** `apps/web-runner/build-fixed.ts` runs `preflight fix` on StudyBuddy, using the evidence of a real
+  `preflight check` (`apps/web-runner/evidence/studybuddy-check.json`), and writes the patched routes to
+  `app/api/fixed/*` before `next build`. The "after" column runs exactly that code. These routes are git-ignored and
+  never exist in your working copy.
+- **At run time** `apps/web-runner/server.ts` (plain Node, no framework) serves `/run`, runs one attack at a time in
+  order (each visitor sees their place in line; a closed tab leaves the line), streams progress, and passes every other
+  request, hang-ups included, to StudyBuddy. The mock AI provider runs inside the same process. The runner's own
+  endpoints are protected by the same `withPreflight` guard that `fix` writes.
+- **Memory**, measured in a local simulation: about 290 MB idle and **364 MB at the peak of a run**, for the runner,
+  mock and StudyBuddy together. StudyBuddy was scanned at build time, so the runner never loads the TypeScript compiler.
+- **Repo scan:** scanning an arbitrary repo loads the TypeScript compiler (about 230 MB) and would push the container
+  over 512 MB, so the live "paste a GitHub URL" scan is **off** by default and the page shows precomputed scans of
+  `vercel/ai-chatbot` and `mckaywrigley/chatbot-ui` (commit and date shown). On a bigger plan set `REPO_SCAN=1`; it
+  then also refuses a scan when the container lacks the memory, instead of crashing.
+
+Run it locally (three terminals, from the repo root):
+
+```bash
+node --experimental-strip-types apps/web-runner/build-fixed.ts       # writes app/api/fixed/* (git-ignored)
+cd apps/sample-app && PORT=3001 OPENAI_BASE_URL=http://127.0.0.1:4100/v1 npx next dev -p 3001
+cd apps/web-runner && START_MOCK=1 node --experimental-strip-types server.ts   # then open http://localhost:3000/run
+```
+
 ## 7. What to report back
 
 Send the spike's three result lines from **both** runs (local and Deployxa). The three outcomes mean:

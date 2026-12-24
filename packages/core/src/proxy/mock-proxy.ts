@@ -140,7 +140,9 @@ export async function startMockProxy(opts: { port?: number; host?: string } = {}
         }
 
         // One token per chunk. No cap = the mock's stand-in for "the model's maximum output".
-        const tokensToEmit = cap ?? mode.uncappedTokens;
+        // A real model stops when its answer is done; the cap is only a ceiling. uncappedTokens is the
+        // stand-in for that natural length (pricing still uses the model's maximum for uncapped calls).
+        const tokensToEmit = Math.min(cap ?? Infinity, mode.uncappedTokens);
         const model = typeof body.model === "string" ? body.model : "mock-model";
         const id = `chatcmpl-preflight-${Date.now().toString(36)}`;
 

@@ -8,11 +8,10 @@ export interface RunningApp {
 }
 
 export class AppStartError extends Error {
-  constructor(
-    message: string,
-    public readonly logTail: string[],
-  ) {
+  readonly logTail: string[];
+  constructor(message: string, logTail: string[]) {
     super(message);
+    this.logTail = logTail;
   }
 }
 

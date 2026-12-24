@@ -5,7 +5,7 @@ import OpenAI from "openai";
 // Not a key: a placeholder the mock provider accepts and OpenAI rejects.
 const MOCK_ONLY_PLACEHOLDER = "preflight-mock-placeholder";
 
-export const MODEL = process.env.OPENAI_MODEL ?? "gpt-4o-mini";
+export const MODEL = process.env.OPENAI_MODEL ?? "gpt-6-luna";
 
 export const openai = new OpenAI({
   apiKey: process.env.OPENAI_API_KEY || MOCK_ONLY_PLACEHOLDER,

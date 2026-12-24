@@ -11,5 +11,5 @@ export type { ScanResult, ScanFinding, DiscoveredRoute } from "./discover/types.
 export { PRICES, usd } from "./pricing.ts";
 export { planFixes, applyEdits, reviewJson, type FixPlan, type FixChange } from "./fix/plan.ts";
 export { runFix, runUndo, runVerify, typecheck, saveLastCheck, loadLastCheck, type FixResult, type VerifyResult, type UndoResult, type SavedCheckOptions } from "./fix/apply.ts";
-export { renderFix, renderVerify, renderUndo, unifiedDiff } from "./report/fix.ts";
+export { renderFix, renderVerify, renderUndo, unifiedDiff, afterExposure } from "./report/fix.ts";
 export { GUARD_FILE_TS } from "./fix/guard-template.ts";

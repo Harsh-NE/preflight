@@ -9,6 +9,7 @@ import type { PreflightConfig } from "../config.ts";
 import type { CheckReport, FailureId, ProbeResult } from "../types.ts";
 import type { ScanFinding, ScanResult } from "../discover/types.ts";
 import { GUARD_FILE_TS } from "./guard-template.ts";
+import { PRICES } from "../pricing.ts";
 
 export interface TextEdit {
   pos: number;
@@ -51,7 +52,7 @@ export interface FixPlan {
   manual: ManualStep[];
   /** Problems the scan reported that need no edit, with the reason. */
   skipped: { route: string; failureId: string; reason: string }[];
-  limits: { maxRpm: number; routeRpm: number; maxInputChars: number; maxTokens: number; maxRetries: number };
+  limits: { maxRpm: number; routeRpm: number; maxInputChars: number; maxTokens: number; maxRetries: number; reasoning: boolean };
 }
 
 const PROBE_FOR: Record<string, ProbeResult["probe"][]> = {
@@ -71,7 +72,10 @@ export function planFixes(scan: ScanResult, last: CheckReport | null, config: Pr
     maxRpm: config.guards.maxRpm,
     routeRpm: config.guards.routeRpm ?? config.guards.maxRpm * 2,
     maxInputChars: config.guards.maxInputChars,
-    maxTokens: config.guards.maxTokens,
+    // Reasoning models (gpt-6-luna, …) count reasoning tokens against the cap and take
+    // max_completion_tokens; a 500-token cap there can leave answers empty.
+    reasoning: PRICES.models[config.pricing.model]?.reasoning ?? false,
+    maxTokens: PRICES.models[config.pricing.model]?.reasoning ? config.guards.maxTokensReasoning : config.guards.maxTokens,
     maxRetries: config.guards.maxRetries,
   };
   const plan: FixPlan = { root, guard: null, changes: [], files: new Map(), manual: [], skipped: [], limits };
@@ -193,7 +197,7 @@ export function planFixes(scan: ScanResult, last: CheckReport | null, config: Pr
       }
       const provider = providerOf(call);
       if (f.failureId === "max-tokens") {
-        const prop = { openai: "max_tokens", responses: "max_output_tokens", anthropic: "max_tokens", vercel: "maxOutputTokens", gemini: "" }[provider];
+        const prop = { openai: limits.reasoning ? "max_completion_tokens" : "max_tokens", responses: "max_output_tokens", anthropic: "max_tokens", vercel: "maxOutputTokens", gemini: "" }[provider];
         const first = call.getArguments()[0];
         if (!prop || !first || !Node.isObjectLiteralExpression(first)) {
           plan.manual.push({ route: route.path, file: f.file, line: f.line, failureId: f.failureId, message: `${f.message}: set ${prop || "the output-token limit"} on this call yourself (its options are not written inline)` });
@@ -203,7 +207,7 @@ export function planFixes(scan: ScanResult, last: CheckReport | null, config: Pr
           plan.manual.push({ route: route.path, file: f.file, line: f.line, failureId: f.failureId, message: `${prop} is set, but not to a fixed number: make it one (e.g. ${prop}: ${limits.maxTokens})` });
           continue;
         }
-        addProp(f.file, call, 0, `${prop}: ${limits.maxTokens}`, `preflight: ${evidence}`);
+        addProp(f.file, call, 0, `${prop}: ${limits.maxTokens}`, `preflight: ${evidence}${limits.reasoning ? "; reasoning tokens count toward this cap" : ""}`);
         change({ route: route.path, file: f.file, line: f.line, failureId: "max-tokens", title: `${prop}: ${limits.maxTokens} on every call`, evidence });
       } else {
         const fn = requestParam(call);

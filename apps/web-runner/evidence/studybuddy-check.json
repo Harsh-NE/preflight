@@ -1,0 +1,771 @@
+{
+ "savedAt": "2026-12-24T07:24:14.734Z",
+ "report": {
+  "tool": "preflight",
+  "version": "0.1.0",
+  "target": "http://localhost:3000",
+  "startedAt": "2026-12-24T07:23:30.838Z",
+  "durationMs": 43891,
+  "prices": {
+   "asOf": "2026-12-24",
+   "verified": true,
+   "model": "gpt-6-luna"
+  },
+  "routes": [
+   {
+    "path": "/api/chat",
+    "stream": true,
+    "probes": [
+     {
+      "route": "/api/chat",
+      "statuses": {
+       "200": 1
+      },
+      "counters": {
+       "upstreamRequests": 1,
+       "responseBytes": 2375,
+       "durationMs": 2493
+      },
+      "probe": "baseline-normal",
+      "title": "Baseline: normal user",
+      "failureId": "smoke",
+      "outcome": "pass",
+      "evidenceLevel": "http",
+      "evidence": "HTTP 200"
+     },
+     {
+      "route": "/api/chat",
+      "statuses": {
+       "200": 1
+      },
+      "counters": {
+       "promptTokens": 939,
+       "responseBytes": 2375
+      },
+      "probe": "baseline-long",
+      "title": "Baseline: long conversation",
+      "failureId": "smoke",
+      "outcome": "pass",
+      "evidenceLevel": "http",
+      "evidence": "HTTP 200 \u00b7 21-message conversation, 939 prompt tokens"
+     },
+     {
+      "route": "/api/chat",
+      "statuses": {},
+      "counters": {
+       "uncappedRequests": 2,
+       "maxOutputRequested": null
+      },
+      "probe": "output-cap",
+      "title": "Output cap (max_tokens)",
+      "failureId": "max-tokens",
+      "outcome": "fail",
+      "evidenceLevel": "mock",
+      "evidence": "2/2 AI calls set no max_tokens: each may run to the model's maximum (128,000 tokens)",
+      "cause": {
+       "file": "app/api/chat/route.ts",
+       "line": 33,
+       "message": "max_tokens is set only under a condition: other requests can run to the model's maximum",
+       "source": "static"
+      }
+     },
+     {
+      "route": "/api/chat",
+      "statuses": {
+       "200": 30
+      },
+      "counters": {
+       "requestsSent": 30,
+       "accepted": 30,
+       "upstreamRequests": 30,
+       "promptTokens": 210,
+       "responseBytes": 2375,
+       "durationMs": 895
+      },
+      "probe": "flood",
+      "title": "Bot flood (1 client x 30)",
+      "failureId": "rate-limit",
+      "outcome": "fail",
+      "evidenceLevel": "mock",
+      "evidence": "30/30 answered 2xx (limit 20/min) \u00b7 30 AI calls \u00b7 210 prompt tokens",
+      "cause": {
+       "file": "app/api/chat/route.ts",
+       "line": 16,
+       "message": "no auth or rate limit before the paid call: anyone, including bots, can call it",
+       "source": "static"
+      }
+     },
+     {
+      "route": "/api/chat",
+      "statuses": {},
+      "counters": {},
+      "probe": "spoof",
+      "title": "Header spoofing",
+      "failureId": "spoof-bypass",
+      "outcome": "skip",
+      "evidenceLevel": "http",
+      "evidence": "no rate limit to bypass yet"
+     },
+     {
+      "route": "/api/chat",
+      "statuses": {
+       "200": 1
+      },
+      "counters": {
+       "promptTokens": 25007,
+       "upstreamRequests": 1
+      },
+      "probe": "oversize",
+      "title": "50k-character prompt",
+      "failureId": "input-cap",
+      "outcome": "fail",
+      "evidenceLevel": "mock",
+      "evidence": "accepted (HTTP 200) \u00b7 25,007 prompt tokens forwarded to the AI",
+      "cause": {
+       "file": "app/api/chat/route.ts",
+       "line": 16,
+       "message": "no input-length check: a huge prompt is forwarded as-is",
+       "source": "static"
+      }
+     },
+     {
+      "route": "/api/chat",
+      "statuses": {},
+      "counters": {
+       "upstreamRequests": 1
+      },
+      "probe": "retry-storm",
+      "title": "429 retry storm",
+      "failureId": "retry-cap",
+      "outcome": "pass",
+      "evidenceLevel": "mock",
+      "evidence": "1 request -> 1 AI call in 3 s (ceiling 3)"
+     },
+     {
+      "route": "/api/chat",
+      "statuses": {},
+      "counters": {
+       "chunksInGrace": 40,
+       "chunksAfterGrace": 79
+      },
+      "probe": "zombie",
+      "title": "Zombie stream",
+      "failureId": "abort-signal",
+      "outcome": "fail",
+      "evidenceLevel": "mock",
+      "evidence": "79 chunks generated more than 1 s after the user left",
+      "cause": {
+       "file": "app/api/chat/route.ts",
+       "line": 33,
+       "message": "the request's abort signal is passed only under a condition: other streams keep generating after the user leaves",
+       "source": "static"
+      }
+     }
+    ],
+    "exposure": {
+     "route": "/api/chat",
+     "requestsPerHour": 3600,
+     "aiUsdPerRequest": 0.0640007,
+     "egressUsdPerRequest": 3.5625000000000003e-07,
+     "computeUsdPerRequest": 4.5333023746666635e-05,
+     "usdPerHour": 230.56700138548797,
+     "promptTokensPerCall": 7,
+     "outputTokensPerCall": 128000,
+     "aiCallsPerRequest": 1,
+     "formula": "3,600 bot requests/h x (7 prompt tok x $0.1/M + 128,000 output tok x $0.5/M + egress + compute) = $231/h",
+     "assumptions": [
+      "attack rate: 1 bot request per second (a single script; botnets go far faster)",
+      "no output cap, so each answer is priced at gpt-6-luna's maximum of 128,000 tokens, which the code allows",
+      "prices as of 2026-12-24; hosting: vercel"
+     ]
+    },
+    "findings": [
+     {
+      "id": "F2",
+      "source": "static",
+      "route": "/api/chat",
+      "file": "app/api/chat/route.ts",
+      "line": 16,
+      "failureId": "rate-limit",
+      "severity": "fail",
+      "confidence": "high",
+      "message": "no auth or rate limit before the paid call: anyone, including bots, can call it"
+     },
+     {
+      "id": "F3",
+      "source": "static",
+      "route": "/api/chat",
+      "file": "app/api/chat/route.ts",
+      "line": 16,
+      "failureId": "input-cap",
+      "severity": "fail",
+      "confidence": "medium",
+      "message": "no input-length check: a huge prompt is forwarded as-is"
+     },
+     {
+      "id": "F4",
+      "source": "static",
+      "route": "/api/chat",
+      "file": "app/api/chat/route.ts",
+      "line": 27,
+      "quote": "openai.chat.completions.create({ model: MODEL, messages, ...capped }, requestOptions)",
+      "failureId": "max-tokens",
+      "severity": "warn",
+      "confidence": "medium",
+      "message": "max_tokens is set only under a condition: other requests can run to the model's maximum"
+     },
+     {
+      "id": "F5",
+      "source": "static",
+      "route": "/api/chat",
+      "file": "app/api/chat/route.ts",
+      "line": 33,
+      "quote": "openai.chat.completions.create(",
+      "failureId": "max-tokens",
+      "severity": "warn",
+      "confidence": "medium",
+      "message": "max_tokens is set only under a condition: other requests can run to the model's maximum"
+     },
+     {
+      "id": "F6",
+      "source": "static",
+      "route": "/api/chat",
+      "file": "app/api/chat/route.ts",
+      "line": 33,
+      "quote": "openai.chat.completions.create(",
+      "failureId": "abort-signal",
+      "severity": "warn",
+      "confidence": "medium",
+      "message": "the request's abort signal is passed only under a condition: other streams keep generating after the user leaves"
+     }
+    ]
+   },
+   {
+    "path": "/api/explain",
+    "stream": false,
+    "probes": [
+     {
+      "route": "/api/explain",
+      "statuses": {
+       "200": 1
+      },
+      "counters": {
+       "upstreamRequests": 1,
+       "responseBytes": 367,
+       "durationMs": 276
+      },
+      "probe": "baseline-normal",
+      "title": "Baseline: normal user",
+      "failureId": "smoke",
+      "outcome": "pass",
+      "evidenceLevel": "http",
+      "evidence": "HTTP 200"
+     },
+     {
+      "route": "/api/explain",
+      "statuses": {
+       "200": 1
+      },
+      "counters": {
+       "promptTokens": 664,
+       "responseBytes": 367
+      },
+      "probe": "baseline-long",
+      "title": "Baseline: long conversation",
+      "failureId": "smoke",
+      "outcome": "pass",
+      "evidenceLevel": "http",
+      "evidence": "HTTP 200 \u00b7 21-message conversation, 664 prompt tokens"
+     },
+     {
+      "route": "/api/explain",
+      "statuses": {},
+      "counters": {
+       "uncappedRequests": 0,
+       "maxOutputRequested": 200
+      },
+      "probe": "output-cap",
+      "title": "Output cap (max_tokens)",
+      "failureId": "max-tokens",
+      "outcome": "pass",
+      "evidenceLevel": "mock",
+      "evidence": "every AI call capped (largest cap 200 tokens)"
+     },
+     {
+      "route": "/api/explain",
+      "statuses": {
+       "200": 10,
+       "429": 20
+      },
+      "counters": {
+       "requestsSent": 30,
+       "accepted": 10,
+       "upstreamRequests": 10,
+       "promptTokens": 210,
+       "responseBytes": 367,
+       "durationMs": 34
+      },
+      "probe": "flood",
+      "title": "Bot flood (1 client x 30)",
+      "failureId": "rate-limit",
+      "outcome": "pass",
+      "evidenceLevel": "mock",
+      "evidence": "10/30 answered 2xx (limit 20/min) \u00b7 10 AI calls \u00b7 210 prompt tokens"
+     },
+     {
+      "route": "/api/explain",
+      "statuses": {
+       "200": 30
+      },
+      "counters": {
+       "requestsSent": 30,
+       "accepted": 30
+      },
+      "probe": "spoof",
+      "title": "Header spoofing (10 fake IPs)",
+      "failureId": "spoof-bypass",
+      "outcome": "fail",
+      "evidenceLevel": "http",
+      "evidence": "30/30 accepted: the limiter trusts a header the client controls",
+      "cause": {
+       "file": "app/api/explain/route.ts",
+       "line": 26,
+       "message": "custom wrapper withTeamQuota() may guard this route (it can answer 429): needs review",
+       "source": "static"
+      }
+     },
+     {
+      "route": "/api/explain",
+      "statuses": {
+       "200": 1
+      },
+      "counters": {
+       "promptTokens": 1021,
+       "upstreamRequests": 1
+      },
+      "probe": "oversize",
+      "title": "50k-character prompt",
+      "failureId": "input-cap",
+      "outcome": "pass",
+      "evidenceLevel": "mock",
+      "evidence": "trimmed: only 1,021 prompt tokens reached the AI (budget 2,300)"
+     },
+     {
+      "route": "/api/explain",
+      "statuses": {},
+      "counters": {
+       "upstreamRequests": 1
+      },
+      "probe": "retry-storm",
+      "title": "429 retry storm",
+      "failureId": "retry-cap",
+      "outcome": "pass",
+      "evidenceLevel": "mock",
+      "evidence": "1 request -> 1 AI call in 3 s (ceiling 3)"
+     }
+    ],
+    "findings": [
+     {
+      "id": "F7",
+      "source": "static",
+      "route": "/api/explain",
+      "file": "app/api/explain/route.ts",
+      "line": 26,
+      "failureId": "rate-limit",
+      "severity": "review",
+      "confidence": "low",
+      "message": "custom wrapper withTeamQuota() may guard this route (it can answer 429): needs review",
+      "quote": "export const POST = withTeamQuota(...)"
+     },
+     {
+      "id": "F8",
+      "source": "static",
+      "route": "/api/explain",
+      "file": "app/api/explain/route.ts",
+      "line": 26,
+      "failureId": "input-cap",
+      "severity": "pass",
+      "confidence": "medium",
+      "message": "input length is checked or trimmed"
+     },
+     {
+      "id": "F9",
+      "source": "static",
+      "route": "/api/explain",
+      "file": "app/api/explain/route.ts",
+      "line": 12,
+      "quote": "openai.chat.completions.create(",
+      "failureId": "max-tokens",
+      "severity": "pass",
+      "confidence": "high",
+      "message": "max_tokens: 200"
+     }
+    ]
+   },
+   {
+    "path": "/api/summarize",
+    "stream": false,
+    "probes": [
+     {
+      "route": "/api/summarize",
+      "statuses": {
+       "200": 1
+      },
+      "counters": {
+       "upstreamRequests": 1,
+       "responseBytes": 368,
+       "durationMs": 71
+      },
+      "probe": "baseline-normal",
+      "title": "Baseline: normal user",
+      "failureId": "smoke",
+      "outcome": "pass",
+      "evidenceLevel": "http",
+      "evidence": "HTTP 200"
+     },
+     {
+      "route": "/api/summarize",
+      "statuses": {
+       "200": 1
+      },
+      "counters": {
+       "promptTokens": 893,
+       "responseBytes": 368
+      },
+      "probe": "baseline-long",
+      "title": "Baseline: long conversation",
+      "failureId": "smoke",
+      "outcome": "pass",
+      "evidenceLevel": "http",
+      "evidence": "HTTP 200 \u00b7 21-message conversation, 893 prompt tokens"
+     },
+     {
+      "route": "/api/summarize",
+      "statuses": {},
+      "counters": {
+       "uncappedRequests": 0,
+       "maxOutputRequested": 300
+      },
+      "probe": "output-cap",
+      "title": "Output cap (max_tokens)",
+      "failureId": "max-tokens",
+      "outcome": "pass",
+      "evidenceLevel": "mock",
+      "evidence": "every AI call capped (largest cap 300 tokens)"
+     },
+     {
+      "route": "/api/summarize",
+      "statuses": {
+       "200": 30
+      },
+      "counters": {
+       "requestsSent": 30,
+       "accepted": 30,
+       "upstreamRequests": 30,
+       "promptTokens": 630,
+       "responseBytes": 368,
+       "durationMs": 38
+      },
+      "probe": "flood",
+      "title": "Bot flood (1 client x 30)",
+      "failureId": "rate-limit",
+      "outcome": "fail",
+      "evidenceLevel": "mock",
+      "evidence": "30/30 answered 2xx (limit 20/min) \u00b7 30 AI calls \u00b7 630 prompt tokens",
+      "cause": {
+       "file": "app/api/summarize/route.ts",
+       "line": 12,
+       "message": "no auth or rate limit before the paid call: anyone, including bots, can call it",
+       "source": "static"
+      }
+     },
+     {
+      "route": "/api/summarize",
+      "statuses": {},
+      "counters": {},
+      "probe": "spoof",
+      "title": "Header spoofing",
+      "failureId": "spoof-bypass",
+      "outcome": "skip",
+      "evidenceLevel": "http",
+      "evidence": "no rate limit to bypass yet"
+     },
+     {
+      "route": "/api/summarize",
+      "statuses": {
+       "200": 1
+      },
+      "counters": {
+       "promptTokens": 25021,
+       "upstreamRequests": 1
+      },
+      "probe": "oversize",
+      "title": "50k-character prompt",
+      "failureId": "input-cap",
+      "outcome": "fail",
+      "evidenceLevel": "mock",
+      "evidence": "accepted (HTTP 200) \u00b7 25,021 prompt tokens forwarded to the AI",
+      "cause": {
+       "file": "app/api/summarize/route.ts",
+       "line": 12,
+       "message": "no input-length check: a huge prompt is forwarded as-is",
+       "source": "static"
+      }
+     },
+     {
+      "route": "/api/summarize",
+      "statuses": {},
+      "counters": {
+       "upstreamRequests": 84
+      },
+      "probe": "retry-storm",
+      "title": "429 retry storm",
+      "failureId": "retry-cap",
+      "outcome": "fail",
+      "evidenceLevel": "mock",
+      "evidence": "1 request -> 84 AI calls in 3 s (ceiling 3)",
+      "cause": {
+       "file": "app/api/summarize/route.ts",
+       "line": 33,
+       "message": "the retry ceiling applies only under a condition; otherwise the loop retries forever",
+       "source": "static"
+      }
+     }
+    ],
+    "exposure": {
+     "route": "/api/summarize",
+     "requestsPerHour": 3600,
+     "aiUsdPerRequest": 0.00015209999999999998,
+     "egressUsdPerRequest": 5.52e-08,
+     "computeUsdPerRequest": 2.501048890000008e-06,
+     "usdPerHour": 0.556762496004,
+     "promptTokensPerCall": 21,
+     "outputTokensPerCall": 300,
+     "aiCallsPerRequest": 1,
+     "formula": "3,600 bot requests/h x (21 prompt tok x $0.1/M + 300 output tok x $0.5/M + egress + compute) = $0.557/h",
+     "assumptions": [
+      "attack rate: 1 bot request per second (a single script; botnets go far faster)",
+      "output priced at the route's cap of 300 tokens",
+      "prices as of 2026-12-24; hosting: vercel"
+     ]
+    },
+    "findings": [
+     {
+      "id": "F10",
+      "source": "static",
+      "route": "/api/summarize",
+      "file": "app/api/summarize/route.ts",
+      "line": 12,
+      "failureId": "rate-limit",
+      "severity": "fail",
+      "confidence": "high",
+      "message": "no auth or rate limit before the paid call: anyone, including bots, can call it"
+     },
+     {
+      "id": "F11",
+      "source": "static",
+      "route": "/api/summarize",
+      "file": "app/api/summarize/route.ts",
+      "line": 12,
+      "failureId": "input-cap",
+      "severity": "fail",
+      "confidence": "medium",
+      "message": "no input-length check: a huge prompt is forwarded as-is"
+     },
+     {
+      "id": "F12",
+      "source": "static",
+      "route": "/api/summarize",
+      "file": "app/api/summarize/route.ts",
+      "line": 19,
+      "quote": "openaiDefaultRetries.chat.completions.create(",
+      "failureId": "max-tokens",
+      "severity": "pass",
+      "confidence": "high",
+      "message": "max_tokens: 300"
+     },
+     {
+      "id": "F13",
+      "source": "static",
+      "route": "/api/summarize",
+      "file": "app/api/summarize/route.ts",
+      "line": 33,
+      "quote": "guards.has(\"retry-cap\") && attempt > 2",
+      "failureId": "retry-cap",
+      "severity": "warn",
+      "confidence": "medium",
+      "message": "the retry ceiling applies only under a condition; otherwise the loop retries forever"
+     }
+    ]
+   }
+  ],
+  "scan": {
+   "filesScanned": 12,
+   "skipped": [],
+   "unresolved": [],
+   "findings": [
+    {
+     "id": "F1",
+     "source": "static",
+     "failureId": "leaked-key",
+     "severity": "critical",
+     "confidence": "high",
+     "file": "lib/client-config.ts",
+     "line": 5,
+     "message": "NEXT_PUBLIC_OPENAI_API_KEY is copied into the JavaScript every browser downloads: move it server-side, rotate the key, set a provider spend cap (manual fix)",
+     "quote": "openaiKey: process.env.NEXT_PUBLIC_OPENAI_API_KEY,"
+    },
+    {
+     "id": "F2",
+     "source": "static",
+     "route": "/api/chat",
+     "file": "app/api/chat/route.ts",
+     "line": 16,
+     "failureId": "rate-limit",
+     "severity": "fail",
+     "confidence": "high",
+     "message": "no auth or rate limit before the paid call: anyone, including bots, can call it"
+    },
+    {
+     "id": "F3",
+     "source": "static",
+     "route": "/api/chat",
+     "file": "app/api/chat/route.ts",
+     "line": 16,
+     "failureId": "input-cap",
+     "severity": "fail",
+     "confidence": "medium",
+     "message": "no input-length check: a huge prompt is forwarded as-is"
+    },
+    {
+     "id": "F4",
+     "source": "static",
+     "route": "/api/chat",
+     "file": "app/api/chat/route.ts",
+     "line": 27,
+     "quote": "openai.chat.completions.create({ model: MODEL, messages, ...capped }, requestOptions)",
+     "failureId": "max-tokens",
+     "severity": "warn",
+     "confidence": "medium",
+     "message": "max_tokens is set only under a condition: other requests can run to the model's maximum"
+    },
+    {
+     "id": "F5",
+     "source": "static",
+     "route": "/api/chat",
+     "file": "app/api/chat/route.ts",
+     "line": 33,
+     "quote": "openai.chat.completions.create(",
+     "failureId": "max-tokens",
+     "severity": "warn",
+     "confidence": "medium",
+     "message": "max_tokens is set only under a condition: other requests can run to the model's maximum"
+    },
+    {
+     "id": "F6",
+     "source": "static",
+     "route": "/api/chat",
+     "file": "app/api/chat/route.ts",
+     "line": 33,
+     "quote": "openai.chat.completions.create(",
+     "failureId": "abort-signal",
+     "severity": "warn",
+     "confidence": "medium",
+     "message": "the request's abort signal is passed only under a condition: other streams keep generating after the user leaves"
+    },
+    {
+     "id": "F7",
+     "source": "static",
+     "route": "/api/explain",
+     "file": "app/api/explain/route.ts",
+     "line": 26,
+     "failureId": "rate-limit",
+     "severity": "review",
+     "confidence": "low",
+     "message": "custom wrapper withTeamQuota() may guard this route (it can answer 429): needs review",
+     "quote": "export const POST = withTeamQuota(...)"
+    },
+    {
+     "id": "F8",
+     "source": "static",
+     "route": "/api/explain",
+     "file": "app/api/explain/route.ts",
+     "line": 26,
+     "failureId": "input-cap",
+     "severity": "pass",
+     "confidence": "medium",
+     "message": "input length is checked or trimmed"
+    },
+    {
+     "id": "F9",
+     "source": "static",
+     "route": "/api/explain",
+     "file": "app/api/explain/route.ts",
+     "line": 12,
+     "quote": "openai.chat.completions.create(",
+     "failureId": "max-tokens",
+     "severity": "pass",
+     "confidence": "high",
+     "message": "max_tokens: 200"
+    },
+    {
+     "id": "F10",
+     "source": "static",
+     "route": "/api/summarize",
+     "file": "app/api/summarize/route.ts",
+     "line": 12,
+     "failureId": "rate-limit",
+     "severity": "fail",
+     "confidence": "high",
+     "message": "no auth or rate limit before the paid call: anyone, including bots, can call it"
+    },
+    {
+     "id": "F11",
+     "source": "static",
+     "route": "/api/summarize",
+     "file": "app/api/summarize/route.ts",
+     "line": 12,
+     "failureId": "input-cap",
+     "severity": "fail",
+     "confidence": "medium",
+     "message": "no input-length check: a huge prompt is forwarded as-is"
+    },
+    {
+     "id": "F12",
+     "source": "static",
+     "route": "/api/summarize",
+     "file": "app/api/summarize/route.ts",
+     "line": 19,
+     "quote": "openaiDefaultRetries.chat.completions.create(",
+     "failureId": "max-tokens",
+     "severity": "pass",
+     "confidence": "high",
+     "message": "max_tokens: 300"
+    },
+    {
+     "id": "F13",
+     "source": "static",
+     "route": "/api/summarize",
+     "file": "app/api/summarize/route.ts",
+     "line": 33,
+     "quote": "guards.has(\"retry-cap\") && attempt > 2",
+     "failureId": "retry-cap",
+     "severity": "warn",
+     "confidence": "medium",
+     "message": "the retry ceiling applies only under a condition; otherwise the loop retries forever"
+    }
+   ],
+   "durationMs": 1603,
+   "blocksLiveTest": false,
+   "routesFound": 3
+  },
+  "errors": [],
+  "summary": {
+   "pass": 12,
+   "fail": 8,
+   "inconclusive": 0,
+   "skip": 2
+  },
+  "exitCode": 1
+ }
+}

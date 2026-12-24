@@ -38,7 +38,7 @@ test("plan: every proven problem gets a minimal edit, the leaked key stays manua
   const byFile = Object.fromEntries([...plan.files].map(([f, v]) => [f, v.after]));
   assert.deepEqual(Object.keys(byFile).sort(), ["app/api/chat/route.ts", "app/api/explain/route.ts", "app/api/summarize/route.ts"]);
   assert.match(byFile["app/api/chat/route.ts"], /export const POST = withPreflight\(postHandler, \{ maxRpm: 20, routeRpm: 40, maxInputChars: 4000 \}\);/);
-  assert.match(byFile["app/api/chat/route.ts"], /\.\.\.capped, max_tokens: 500 \/\* preflight:/);
+  assert.match(byFile["app/api/chat/route.ts"], /...capped, max_completion_tokens: 4000 \/\* preflight:/);
   assert.match(byFile["app/api/chat/route.ts"], /\{ \.\.\.requestOptions, signal: req\.signal \/\* preflight:/);
   assert.match(byFile["app/api/explain/route.ts"], /withPreflight\(withTeamQuota\(explain\), /);
   assert.match(byFile["app/api/explain/route.ts"], /\/\/ preflight: forged IPs answered 30\/30/);
@@ -86,7 +86,7 @@ test("patched code scans clean, and every keep/discard combination compiles", { 
 test("helper code: the cap lands in the helper; a signal the helper cannot see is a manual step", () => {
   const plan = planFixes(scanProject(FIXTURE), null, config);
   const helper = plan.files.get("lib/ai.ts")?.after ?? "";
-  assert.match(helper, /max_tokens: 500/);
+  assert.match(helper, /max_completion_tokens: 4000/);
   assert.ok(!plan.files.has("app/api/broken/route.ts"), "a file with a syntax error is never edited");
 });
 

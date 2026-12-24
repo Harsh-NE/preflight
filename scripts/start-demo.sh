@@ -1,24 +1,27 @@
 #!/bin/sh
-# Starts the mock provider, waits for it, then runs the sample app in the foreground.
-# If either process exits, the container exits, so the host restarts it.
+# Starts the web runner (which also hosts the mock AI provider on :4100), then StudyBuddy on
+# :3001. If either exits, the container exits, so the host restarts it.
 set -e
 APP_DIR="${APP_DIR:-/app}"
 
-node "$APP_DIR/proxy/src/proxy/server.ts" &
-PROXY_PID=$!
+wait_for() { # url, name
+  i=0
+  until wget -qO- "$1" >/dev/null 2>&1; do
+    i=$((i + 1))
+    if [ "$i" -gt 150 ]; then echo "$2 did not start" >&2; exit 1; fi
+    sleep 0.2
+  done
+}
 
-i=0
-until wget -qO- http://127.0.0.1:4100/__preflight/health >/dev/null 2>&1; do
-  i=$((i + 1))
-  if [ "$i" -gt 50 ]; then echo "mock provider did not start" >&2; exit 1; fi
-  sleep 0.2
-done
+START_MOCK=1 node --experimental-strip-types --no-warnings "$APP_DIR/runner/server.ts" &
+RUNNER_PID=$!
+wait_for http://127.0.0.1:4100/__preflight/health "mock provider"
 
-node "$APP_DIR/web/apps/sample-app/server.js" &
+PORT=3001 HOSTNAME=127.0.0.1 node "$APP_DIR/web/apps/sample-app/server.js" &
 APP_PID=$!
+wait_for http://127.0.0.1:3001/api/health "StudyBuddy"
 
-trap 'kill $PROXY_PID $APP_PID 2>/dev/null' TERM INT
-# Exit as soon as either process stops.
-while kill -0 $PROXY_PID 2>/dev/null && kill -0 $APP_PID 2>/dev/null; do sleep 1; done
-kill $PROXY_PID $APP_PID 2>/dev/null || true
+trap 'kill $RUNNER_PID $APP_PID 2>/dev/null' TERM INT
+while kill -0 $RUNNER_PID 2>/dev/null && kill -0 $APP_PID 2>/dev/null; do sleep 1; done
+kill $RUNNER_PID $APP_PID 2>/dev/null || true
 exit 1

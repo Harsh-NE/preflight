@@ -36,6 +36,8 @@ export function sampleApp(): string {
     if (fs.existsSync(path.join(SAMPLE_SRC, f))) fs.cpSync(path.join(SAMPLE_SRC, f), path.join(sample, f), { recursive: true });
   // a guard file left over from a demo run would make StudyBuddy look fixed
   fs.rmSync(path.join(sample, "lib", "preflight-guard.ts"), { force: true });
+  // so would routes the web runner's build step generates (app/api/fixed/*)
+  fs.rmSync(path.join(sample, "app", "api", "fixed"), { recursive: true, force: true });
   linkModules(sample);
   process.on("exit", () => fs.rmSync(sample!, { recursive: true, force: true }));
   return sample;

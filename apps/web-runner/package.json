@@ -1,0 +1,12 @@
+{
+  "name": "web-runner",
+  "private": true,
+  "type": "module",
+  "description": "The hosted /run page: attacks StudyBuddy live, then its preflight-fixed routes, and scans public repos. Plain Node (built-in type stripping), no framework.",
+  "scripts": {
+    "build-fixed": "node --experimental-strip-types build-fixed.ts",
+    "start": "node --experimental-strip-types server.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --experimental-strip-types --test queue.test.ts"
+  }
+}

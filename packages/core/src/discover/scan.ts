@@ -36,8 +36,8 @@ export function scanProject(rootDir: string): ScanResult {
 
   const tsconfig = path.join(root, "tsconfig.json");
   const project = fs.existsSync(tsconfig)
-    ? new Project({ tsConfigFilePath: tsconfig, skipAddingFilesFromTsConfig: true, skipFileDependencyResolution: true })
-    : new Project({ compilerOptions: { allowJs: true, jsx: ts.JsxEmit.Preserve } });
+    ? new Project({ tsConfigFilePath: tsconfig, skipAddingFilesFromTsConfig: true, skipFileDependencyResolution: true, skipLoadingLibFiles: true })
+    : new Project({ compilerOptions: { allowJs: true, jsx: ts.JsxEmit.Preserve }, skipLoadingLibFiles: true });
 
   const good: SourceFile[] = [];
   for (const f of files) {
@@ -256,7 +256,10 @@ function exportedHandler(sf: SourceFile, method: string): { node: Node; line: nu
 
 /** Several wrapper bodies read as one block of text (only getText is used). */
 class MultiText {
-  constructor(private nodes: Node[]) {}
+  private nodes: Node[];
+  constructor(nodes: Node[]) {
+    this.nodes = nodes;
+  }
   getText() {
     return this.nodes.map((n) => n.getText()).join("\n");
   }

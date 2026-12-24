@@ -10,7 +10,7 @@
     "maxRetries": 2
   },
   "pricing": {
-    "model": "gpt-4o-mini",
+    "model": "gpt-6-luna",
     "hosting": "vercel"
   }
 }

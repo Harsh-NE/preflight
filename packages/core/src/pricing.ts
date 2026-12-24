@@ -7,6 +7,12 @@ export interface ModelPrice {
   outputPerMTok: number;
   /** Largest output one request can ask for: what an uncapped request is priced at. */
   maxOutputTokens: number;
+  /** Reasoning models count reasoning tokens against the output cap and take max_completion_tokens. */
+  reasoning: boolean;
+  /** Checked against the provider's own page on PRICES.asOf. */
+  verified: boolean;
+  /** Shown next to figures priced with this model. */
+  note?: string;
   source: string;
 }
 
@@ -18,11 +24,16 @@ export interface HostingPrice {
 }
 
 export const PRICES = {
-  asOf: "2026-12-23",
-  verified: false,
+  asOf: "2026-12-24",
+  /** Kept for older reports; each model now says whether it was verified. */
+  verified: true,
   models: {
-    "gpt-4o-mini": { inputPerMTok: 0.15, outputPerMTok: 0.6, maxOutputTokens: 16_384, source: "https://openai.com/api/pricing/" },
-    "gpt-4o": { inputPerMTok: 2.5, outputPerMTok: 10, maxOutputTokens: 16_384, source: "https://openai.com/api/pricing/" },
+    // OpenAI model page, checked 2026-12-24: $0.10 in / $0.50 out per 1M tokens, 1,050,000 context,
+    // 128,000 max output, reasoning (default effort: medium). Prompts over 272K input tokens cost
+    // 2x input and 1.5x output for the whole request (not modelled: Preflight's probes stay far below).
+    "gpt-6-luna": { inputPerMTok: 0.1, outputPerMTok: 0.5, maxOutputTokens: 128_000, reasoning: true, verified: true, source: "https://developers.openai.com/docs/models/gpt-6-luna" },
+    "gpt-4o-mini": { inputPerMTok: 0.15, outputPerMTok: 0.6, maxOutputTokens: 16_384, reasoning: false, verified: false, note: "retires from OpenAI's API on 2027-01-14 (replacement: gpt-6-luna)", source: "https://developers.openai.com/api/docs/deprecations" },
+    "gpt-4o": { inputPerMTok: 2.5, outputPerMTok: 10, maxOutputTokens: 16_384, reasoning: false, verified: false, note: "retires from OpenAI's API on 2027-01-14 (replacement: gpt-6-luna)", source: "https://developers.openai.com/api/docs/deprecations" },
   } as Record<string, ModelPrice>,
   hosting: {
     vercel: { egressPerGb: 0.15, computePerGbSecond: 0.00005, perMillionInvocations: 0.6, source: "https://vercel.com/pricing" },

@@ -29,7 +29,7 @@ program
   .option("--payload-chars <n>", "size of the oversized prompt", int)
   .option("--max-rpm <n>", "requests per minute a client may make before it should be blocked", int)
   .option("--max-retries <n>", "retries allowed after a provider 429", int)
-  .option("--model <name>", "model used for dollar figures (gpt-4o-mini, gpt-4o)")
+  .option("--model <name>", "model used for dollar figures (gpt-6-luna, gpt-4o-mini, gpt-4o)")
   .option("--allow-remote", "allow more than 50 requests to a host that is not this machine")
   .option("--no-scan", "skip the static scan (routes must be listed in the config)")
   .option("--ai", "ask Gemini to review code the static scan could not settle (needs GEMINI_API_KEY)")

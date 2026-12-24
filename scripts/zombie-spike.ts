@@ -86,14 +86,21 @@ async function run(label: string, guards: string) {
   };
 }
 
-const results = [];
+// Exit codes are set, not forced: process.exit() while a network handle is still closing makes
+// Node on Windows print an "Assertion failed ... UV_HANDLE_CLOSING" line.
+const results: Awaited<ReturnType<typeof run>>[] = [];
+let reachable = true;
 try {
   await control("health");
 } catch (e) {
   console.error(`Cannot reach the mock provider's control endpoint at ${CONTROL}: ${(e as Error).message}`);
-  process.exit(2);
+  process.exitCode = 2;
+  reachable = false;
 }
 
+if (reachable) await main();
+
+async function main() {
 results.push(await run("vulnerable route", ""));
 results.push(await run("with abort-signal fix", "abort-signal"));
 
@@ -108,11 +115,12 @@ const [vuln, fixed] = results;
 console.log("");
 if (!vuln.pass && fixed.pass) {
   console.log("RESULT: probe works here. The vulnerable route leaks, the fix stops it.");
-  process.exit(0);
+  process.exitCode = 0;
 } else if (!vuln.pass && !fixed.pass) {
   console.log("RESULT: the fix did not stop generation. This runtime likely does not pass client disconnects to req.signal (platform finding, FR-P9).");
-  process.exit(1);
+  process.exitCode = 1;
 } else {
   console.log("RESULT: the vulnerable route did not leak. Check that the route keeps reading the upstream stream after the client leaves.");
-  process.exit(1);
+  process.exitCode = 1;
+}
 }
