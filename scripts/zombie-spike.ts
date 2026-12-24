@@ -3,7 +3,7 @@
 // Local:     pnpm proxy            (terminal 1)
 //            pnpm sample           (terminal 2, with apps/sample-app/.env.local from .env.example)
 //            pnpm spike            (terminal 3)
-// Deployed:  pnpm spike --app https://your-app.example --control https://your-app.example/api/preflight-control
+// Deployed:  PREFLIGHT_CONTROL_TOKEN=<secret> pnpm spike --app https://your-app.example --control https://your-app.example/api/preflight-control
 //
 // For each variant it opens a streamed answer, reads 3 chunks, hangs up, then watches the
 // mock provider for 3 seconds. Chunks generated after the hang-up are money spent on nobody.
@@ -25,6 +25,7 @@ function arg(name: string, fallback: string) {
 
 const APP = arg("app", "http://localhost:3000").replace(/\/$/, "");
 const CONTROL = arg("control", "http://127.0.0.1:4100/__preflight").replace(/\/$/, "");
+const TOKEN = process.env.PREFLIGHT_CONTROL_TOKEN;
 const WATCH_MS = Number(arg("watch-ms", "3000"));
 const GRACE_MS = Number(arg("grace-ms", "1000"));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -32,10 +33,10 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function control<T>(action: string, body?: object): Promise<T> {
   const res = await fetch(`${CONTROL}/${action}`, {
     method: body ? "POST" : "GET",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...(TOKEN ? { "x-preflight-control-token": TOKEN } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
-  if (!res.ok) throw new Error(`control ${action} -> HTTP ${res.status}`);
+  if (!res.ok) throw new Error(`control ${action} -> HTTP ${res.status}${res.status === 403 || res.status === 404 ? " (hosted demo: set PREFLIGHT_CONTROL_TOKEN to the demo's PREFLIGHT_CONTROL_SECRET)" : ""}`);
   return res.json() as Promise<T>;
 }
 

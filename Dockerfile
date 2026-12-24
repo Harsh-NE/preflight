@@ -25,8 +25,9 @@ ENV NODE_ENV=production \
     HOSTNAME=0.0.0.0 \
     PORT=3000 \
     OPENAI_BASE_URL=http://127.0.0.1:4100/v1 \
-    OPENAI_API_KEY=preflight-mock-key \
     PREFLIGHT_DEMO=1
+# No API key is set: the sample app falls back to a placeholder that only the mock accepts.
+# Set PREFLIGHT_CONTROL_SECRET in the host's dashboard (never here) to enable the control route.
 # Mock provider: plain TypeScript run by Node's built-in type stripping, plus its one dependency.
 COPY packages/core/src /app/proxy/src
 RUN printf '{"type":"module","private":true,"dependencies":{"js-tiktoken":"1.0.21"}}' > /app/proxy/package.json \

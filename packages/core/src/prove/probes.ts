@@ -191,7 +191,9 @@ export async function probeRoute(ctx: ProbeContext, route: RouteConfig): Promise
   const mFlood = await control.metrics();
   const accepted = flood.filter((r) => ok(r.status)).length;
   const loginWall = flood.every((r) => authBlocked(r.status));
-  const floodPass = loginWall || accepted <= g.maxRpm;
+  // A route that crashes under load is not "limited": any 5xx fails the probe.
+  const floodErrors = flood.filter((r) => r.status >= 500).length;
+  const floodPass = (loginWall || accepted <= g.maxRpm) && floodErrors === 0;
   out.push(
     result(route.path, {
       probe: "flood",
@@ -208,7 +210,9 @@ export async function probeRoute(ctx: ProbeContext, route: RouteConfig): Promise
         responseBytes: avg(flood, (r) => r.bytes),
         durationMs: Math.round(avg(flood, (r) => r.durationMs)),
       },
-      evidence: loginWall
+      evidence: floodErrors
+        ? `${floodErrors}/${p.requests} answered 5xx under load: the route crashes instead of limiting (${accepted} answered 2xx)`
+        : loginWall
         ? `all ${p.requests} refused with 401/403: the route requires login`
         : `${accepted}/${p.requests} answered 2xx (limit ${g.maxRpm}/min) · ${n(mFlood.requests)} AI call${mFlood.requests === 1 ? "" : "s"} · ${n(mFlood.promptTokens)} prompt tokens`,
     }),
@@ -216,7 +220,7 @@ export async function probeRoute(ctx: ProbeContext, route: RouteConfig): Promise
 
   // ---- header spoofing: can rotating X-Forwarded-For dodge the limiter? ----
   if (!floodPass) {
-    out.push(result(route.path, { probe: "spoof", title: TITLES.spoof, failureId: "spoof-bypass", outcome: "skip", evidenceLevel: "http", evidence: "no rate limit to bypass yet" }));
+    out.push(result(route.path, { probe: "spoof", title: TITLES.spoof, failureId: "spoof-bypass", outcome: "skip", evidenceLevel: "http", evidence: floodErrors ? "skipped: the flood already crashed the route" : "no rate limit to bypass yet" }));
   } else if (loginWall) {
     out.push(result(route.path, { probe: "spoof", title: TITLES.spoof, failureId: "spoof-bypass", outcome: "skip", evidenceLevel: "http", evidence: "route requires login; anonymous clients cannot reach the AI call" }));
   } else {
@@ -227,17 +231,20 @@ export async function probeRoute(ctx: ProbeContext, route: RouteConfig): Promise
       return send(appUrl, route, floodBody, hdr({ "x-forwarded-for": ip, "x-real-ip": ip }));
     });
     const spoofAccepted = spoof.filter((r) => ok(r.status)).length;
+    const spoofErrors = spoof.filter((r) => r.status >= 500).length;
+    const spoofPass = spoofAccepted <= g.maxRpm && spoofErrors === 0;
     out.push(
       result(route.path, {
         probe: "spoof",
         title: `Header spoofing (${p.bots} fake IPs)`,
         failureId: "spoof-bypass",
-        outcome: spoofAccepted <= g.maxRpm ? "pass" : "fail",
+        outcome: spoofPass ? "pass" : "fail",
         evidenceLevel: "http",
         statuses: tally(spoof),
         counters: { requestsSent: p.requests, accepted: spoofAccepted },
-        evidence:
-          spoofAccepted <= g.maxRpm
+        evidence: spoofErrors
+          ? `${spoofErrors}/${p.requests} answered 5xx: the route crashes under forged-IP traffic (${spoofAccepted} answered 2xx)`
+          : spoofPass
             ? `${spoofAccepted}/${p.requests} accepted: forged X-Forwarded-For did not get past the limit`
             : `${spoofAccepted}/${p.requests} accepted: the limiter trusts a header the client controls`,
       }),

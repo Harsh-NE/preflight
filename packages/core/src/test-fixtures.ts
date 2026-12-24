@@ -1,6 +1,8 @@
-// Test-only: a copy of fixtures/helper-app with one more route that hard-codes an API key.
-// The key is assembled here at run time so no key-shaped string is ever committed: GitHub's
-// secret scanning (rightly) blocks pushes that contain one, even a fake.
+// Test-only fixtures, each a throwaway copy, so tests never read or change the real repo:
+// - helperApp(): fixtures/helper-app plus one route that hard-codes an API key. The key is
+//   assembled at run time so no key-shaped string is ever committed (GitHub's secret
+//   scanning rightly blocks pushes that contain one, even a fake).
+// - sampleApp(): StudyBuddy as committed, without your demo edits' build output or state.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -21,4 +23,26 @@ export function helperApp(): string {
   );
   process.on("exit", () => fs.rmSync(dir!, { recursive: true, force: true }));
   return dir;
+}
+
+const SAMPLE_SRC = path.resolve(here, "../../../apps/sample-app");
+let sample: string | null = null;
+
+/** A copy of StudyBuddy's source (node_modules linked, not copied, so it still type-checks). */
+export function sampleApp(): string {
+  if (sample) return sample;
+  sample = fs.mkdtempSync(path.join(os.tmpdir(), "pf-sample-"));
+  for (const f of ["app", "lib", "tsconfig.json", "package.json", "next-env.d.ts", "preflight.config.json"])
+    if (fs.existsSync(path.join(SAMPLE_SRC, f))) fs.cpSync(path.join(SAMPLE_SRC, f), path.join(sample, f), { recursive: true });
+  // a guard file left over from a demo run would make StudyBuddy look fixed
+  fs.rmSync(path.join(sample, "lib", "preflight-guard.ts"), { force: true });
+  linkModules(sample);
+  process.on("exit", () => fs.rmSync(sample!, { recursive: true, force: true }));
+  return sample;
+}
+
+/** Links StudyBuddy's node_modules into a copy ("junction" needs no admin rights on Windows). */
+export function linkModules(dir: string) {
+  const target = path.join(SAMPLE_SRC, "node_modules");
+  if (fs.existsSync(target) && !fs.existsSync(path.join(dir, "node_modules"))) fs.symlinkSync(target, path.join(dir, "node_modules"), "junction");
 }

@@ -114,7 +114,9 @@ pnpm preflight check --project ../my-app --cmd "npm run dev"
 # machine-readable report for CI
 pnpm preflight check --project apps/sample-app --cmd "pnpm dev" --json > report.json
 
-# against the hosted demo on Deployxa (its mock provider is inside the container)
+# against the hosted demo on Deployxa (its mock provider is inside the container);
+# the control route needs the demo's secret, so export it first:
+export PREFLIGHT_CONTROL_TOKEN=<the PREFLIGHT_CONTROL_SECRET you set in Deployxa>
 pnpm preflight check --project apps/sample-app --url https://preflight-demo.deployxa.online \
   --control https://preflight-demo.deployxa.online/api/preflight-control
 
@@ -219,11 +221,13 @@ refuses to start if a file changed after the plan was made. Settings: `preflight
 3. Settings to check:
    - Port: **3000** (the app reads `PORT`, so a different value set by Deployxa also works)
    - Health check path: **/api/health**
-   - No environment variables are required; the image sets them. Do **not** add a real OpenAI key.
+   - Environment variable: **PREFLIGHT_CONTROL_SECRET** = a long random string (for example the output of
+     `openssl rand -hex 24`). It switches on the control route that `check --control` and the spike use; without it
+     that route answers 404. Everything else is set by the image. Do **not** add a real OpenAI key.
 4. Deploy and wait for the health check to go green. Open `https://<your-app>/` and `https://<your-app>/api/health`.
 5. Run the spike against the deployed app from your machine:
    ```bash
-   pnpm spike --app https://<your-app> --control https://<your-app>/api/preflight-control
+   PREFLIGHT_CONTROL_TOKEN=<your secret> pnpm spike --app https://<your-app> --control https://<your-app>/api/preflight-control
    ```
 
 ## 7. What to report back
@@ -241,5 +245,7 @@ Also note whether streamed text in the browser arrives word by word or all at on
 
 ## Safety
 
-The sample app is deliberately vulnerable. Never give it a real API key. The `preflight-control` endpoints and the
-`x-preflight-guards` header work only when `PREFLIGHT_DEMO=1`, which the demo image sets.
+The sample app is deliberately vulnerable. Never give it a real API key. The `preflight-control` endpoints work only when
+`PREFLIGHT_DEMO=1` (the demo image sets it) **and** `PREFLIGHT_CONTROL_SECRET` is set; each call must send that secret in
+`x-preflight-control-token` (compared in constant time). The `x-preflight-guards` header works only when
+`PREFLIGHT_DEMO=1`.

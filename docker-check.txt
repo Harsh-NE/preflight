@@ -1,0 +1,81 @@
+
+> preflight-monorepo@0.1.0 preflight D:\preflight-phase0\preflight
+> tsx packages/cli/src/bin.ts "check" "--project" "apps/sample-app" "--url" "http://localhost:3000" "--control" "http://localhost:3000/api/preflight-control"
+
+[2m· scanned 12 files in 62.5 s: 3 AI routes[0m
+[2m· /api/chat: baseline[0m
+[2m· /api/chat: oversize 50,000 chars[0m
+[2m· /api/chat: retry storm[0m
+[2m· /api/chat: zombie stream[0m
+[2m· /api/chat: flood x30[0m
+[2m· /api/explain: baseline[0m
+[2m· /api/explain: oversize 50,000 chars[0m
+[2m· /api/explain: retry storm[0m
+[2m· /api/explain: flood x30[0m
+[2m· /api/explain: spoof x30 from 10 identities[0m
+[2m· /api/summarize: baseline[0m
+[2m· /api/summarize: oversize 50,000 chars[0m
+[2m· /api/summarize: retry storm[0m
+[2m· /api/summarize: flood x30[0m
+
+PREFLIGHT v0.1.0  target http://localhost:3000  117.6 s
+
+DISCOVER  12 files read · 3 AI routes found
+  CRITICAL lib/client-config.ts:5  NEXT_PUBLIC_OPENAI_API_KEY is copied into the JavaScript every browser downloads: move it server-side, rotate the key, set a provider spend cap (manual fix)
+
+PROVE  POST /api/chat  streaming · upstream spend $0.00 (mock provider)
+  PASS  Baseline: normal user        HTTP 200
+  PASS  Baseline: long conversation  HTTP 200 · 21-message conversation, 939 prompt tokens
+  FAIL  Output cap (max_tokens)      2/2 AI calls set no max_tokens: each may run to the model's maximum (16,384 tokens)
+                                     cause: app/api/chat/route.ts:33  max_tokens is set only under a condition: other requests can run to the model's maximum
+  FAIL  Bot flood (1 client x 30)    30/30 answered 2xx (limit 20/min) · 30 AI calls · 210 prompt tokens
+                                     cause: app/api/chat/route.ts:16  no auth or rate limit before the paid call: anyone, including bots, can call it
+  SKIP  Header spoofing              no rate limit to bypass yet
+  FAIL  50k-character prompt         accepted (HTTP 200) · 25,007 prompt tokens forwarded to the AI
+                                     cause: app/api/chat/route.ts:16  no input-length check: a huge prompt is forwarded as-is
+  PASS  429 retry storm              1 request -> 1 AI call in 3 s (ceiling 3)
+  FAIL  Zombie stream                69 chunks generated more than 1 s after the user left
+                                     cause: app/api/chat/route.ts:33  the request's abort signal is passed only under a condition: other streams keep generating after the user leaves
+  static notes:
+    WARN     app/api/chat/route.ts:27  max_tokens is set only under a condition: other requests can run to the model's maximum
+
+  EXPOSURE  up to $35.91/hour if one script hits /api/chat once a second
+            per bot request: AI $0.00983 · egress $0.00000 · compute $0.00014
+            3,600 bot requests/h x (7 prompt tok x $0.15/M + 16,384 output tok x $0.6/M + egress + compute) = $35.91/h
+            - attack rate: 1 bot request per second (a single script; botnets go far faster)
+            - no output cap, so each answer is priced at gpt-4o-mini's maximum of 16,384 tokens, which the code allows
+            - prices as of 2026-12-23 (not yet verified against the providers' pages); hosting: vercel
+
+PROVE  POST /api/explain  json · upstream spend $0.00 (mock provider)
+  PASS  Baseline: normal user          HTTP 200
+  PASS  Baseline: long conversation    HTTP 200 · 21-message conversation, 664 prompt tokens
+  PASS  Output cap (max_tokens)        every AI call capped (largest cap 200 tokens)
+  PASS  Bot flood (1 client x 30)      10/30 answered 2xx (limit 20/min) · 10 AI calls · 210 prompt tokens
+  FAIL  Header spoofing (10 fake IPs)  30/30 accepted: the limiter trusts a header the client controls
+                                       cause: app/api/explain/route.ts:26  custom wrapper withTeamQuota() may guard this route (it can answer 429): needs review
+  PASS  50k-character prompt           trimmed: only 1,021 prompt tokens reached the AI (budget 2,300)
+  PASS  429 retry storm                1 request -> 1 AI call in 3 s (ceiling 3)
+
+PROVE  POST /api/summarize  json · upstream spend $0.00 (mock provider)
+  PASS  Baseline: normal user        HTTP 200
+  PASS  Baseline: long conversation  HTTP 200 · 21-message conversation, 893 prompt tokens
+  PASS  Output cap (max_tokens)      every AI call capped (largest cap 300 tokens)
+  FAIL  Bot flood (1 client x 30)    30/30 answered 2xx (limit 20/min) · 30 AI calls · 630 prompt tokens
+                                     cause: app/api/summarize/route.ts:12  no auth or rate limit before the paid call: anyone, including bots, can call it
+  SKIP  Header spoofing              no rate limit to bypass yet
+  FAIL  50k-character prompt         accepted (HTTP 200) · 25,021 prompt tokens forwarded to the AI
+                                     cause: app/api/summarize/route.ts:12  no input-length check: a huge prompt is forwarded as-is
+  FAIL  429 retry storm              1 request -> 78 AI calls in 3 s (ceiling 3)
+                                     cause: app/api/summarize/route.ts:33  the retry ceiling applies only under a condition; otherwise the loop retries forever
+
+  EXPOSURE  up to $0.694/hour if one script hits /api/summarize once a second
+            per bot request: AI $0.00018 · egress $0.00000 · compute $0.00001
+            3,600 bot requests/h x (21 prompt tok x $0.15/M + 300 output tok x $0.6/M + egress + compute) = $0.694/h
+            - attack rate: 1 bot request per second (a single script; botnets go far faster)
+            - output priced at the route's cap of 300 tokens
+            - prices as of 2026-12-23 (not yet verified against the providers' pages); hosting: vercel
+
+RESULT  8 failed · 12 passed · 0 inconclusive · 2 skipped · 1 critical in code  exit 1
+NEXT    Run `preflight fix` to write the guards, review them in your IDE's Source Control view, then run `preflight verify`.
+        Dollar figures use placeholder prices dated 2026-12-23, not yet verified.
+ ELIFECYCLE  Command failed with exit code 1.

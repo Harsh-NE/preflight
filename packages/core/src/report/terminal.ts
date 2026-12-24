@@ -38,6 +38,12 @@ function discoverLines(p: Paint, findings: ScanFinding[], opts: { showPass: bool
 
 export { painter, type Paint };
 
+/** True when every failure is on a route that already has withPreflight(): `fix` cannot help, its numbers can. */
+function wrappedOnly(r: CheckReport): boolean {
+  const failing = r.routes.filter((x) => x.probes.some((p) => p.outcome === "fail"));
+  return failing.length > 0 && failing.every((x) => x.guard && x.probes.filter((p) => p.outcome === "fail").every((p) => ["flood", "spoof", "oversize"].includes(p.probe)));
+}
+
 export function renderScan(r: ScanResult, opts: { color: boolean; ai?: { model: string; added: number; discarded: { findingId: string; reason: string }[]; tokens: { input: number; output: number }; dryRun?: boolean; sent?: { findingId: string; files: string[]; chars: number }[] } }): string {
   const p = painter(opts.color);
   const lines: string[] = [""];
@@ -145,7 +151,9 @@ export function renderReport(r: CheckReport, opts: { color: boolean }): string {
   const next =
     r.exitCode === 1
       ? s.fail > 0
-        ? "Run `preflight fix` to write the guards, review them in your IDE's Source Control view, then run `preflight verify`."
+        ? wrappedOnly(r)
+          ? `The failing routes are already wrapped with withPreflight(): adjust the numbers in its arguments at ${[...new Set(r.routes.filter((x) => x.guard && x.probes.some((p) => p.outcome === "fail")).map((x) => `${x.guard!.file}:${x.guard!.line}`))].join(", ")}, then run check again.`
+          : "Run `preflight fix` to write the guards, review them in your IDE's Source Control view, then run `preflight verify`."
         : "Every probe passed; the critical finding in code needs a manual fix (see DISCOVER)."
       : r.exitCode === 0
         ? "Every probe passed: safe to deploy, as far as these attacks go."

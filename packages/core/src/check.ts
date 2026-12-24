@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { loadConfig, type PreflightConfig } from "./config.ts";
+import { ConfigError, loadConfig, type PreflightConfig } from "./config.ts";
 import { controlReachable, localControl, remoteControl, type ProxyControl } from "./control.ts";
 import { startMockProxy, type MockProxy } from "./proxy/mock-proxy.ts";
 import { AppStartError, parseEnvFile, startApp, type RunningApp } from "./runner/app-runner.ts";
@@ -46,6 +46,8 @@ export async function runCheck(opts: CheckOptions): Promise<CheckReport> {
   const project = path.resolve(opts.project);
   const { config } = loadConfig(project, opts.configFile);
   opts.override?.(config);
+  if (!PRICES.models[config.pricing.model])
+    throw new ConfigError(`unknown model "${config.pricing.model}": Preflight has prices for ${Object.keys(PRICES.models).join(", ")}. Use one of those (--model) or add the model to pricing.ts, so dollar figures are never priced as another model.`);
 
   const targetUrl = (opts.url ?? "http://localhost:3000").replace(/\/$/, "");
   let scan: ScanResult | null = null;
@@ -150,7 +152,7 @@ export async function runCheck(opts: CheckOptions): Promise<CheckReport> {
     for (const route of config.routes) {
       try {
         const report = await probeRoute({ appUrl, control, config, headers: opts.headers, log }, route);
-        if (scan) attachFindings(report, scan.findings);
+        if (scan) attachFindings(report, scan);
         routes.push(report);
       } catch (e) {
         errors.push(`${route.path}: probing stopped: ${(e as Error).message}`);
@@ -174,8 +176,11 @@ const PROBE_CAUSES: Partial<Record<ProbeResult["probe"], string[]>> = {
 const RANK = { critical: 0, fail: 1, warn: 2, review: 3, pass: 9 } as const;
 
 /** Links each failing probe to the line of code the scanner blames. */
-function attachFindings(report: RouteReport, findings: ScanFinding[]) {
+function attachFindings(report: RouteReport, scan: ScanResult) {
+  const findings = scan.findings;
   report.findings = findings.filter((f) => f.route === report.path);
+  const route = scan.routes.find((r) => r.path === report.path);
+  if (route?.wrapper && /withPreflight/.test(route.wrapper)) report.guard = { file: route.file, line: route.line, wrapper: route.wrapper };
   for (const p of report.probes) {
     if (p.outcome !== "fail") continue;
     const ids = PROBE_CAUSES[p.probe] ?? [];
@@ -183,6 +188,13 @@ function attachFindings(report: RouteReport, findings: ScanFinding[]) {
       .filter((f) => ids.includes(f.failureId) && f.severity !== "pass")
       .sort((a, b) => RANK[a.severity] - RANK[b.severity] || (a.source === "static" ? -1 : 1))[0];
     if (best) p.cause = { file: best.file, line: best.line, message: best.message, source: best.source };
+    else if (report.guard && (p.probe === "flood" || p.probe === "spoof" || p.probe === "oversize"))
+      p.cause = {
+        file: report.guard.file,
+        line: report.guard.line,
+        message: `already wrapped with withPreflight(), but its limits let this through: ${p.probe === "spoof" ? "lower routeRpm in its arguments (it is what caps forged IPs), or count signed-in users with getUserId" : p.probe === "flood" ? "lower maxRpm in its arguments" : "lower maxInputChars in its arguments"}`,
+        source: "static",
+      };
   }
 }
 

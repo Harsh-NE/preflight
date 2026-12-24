@@ -1,0 +1,50 @@
+
+> preflight-monorepo@0.1.0 preflight D:\preflight-phase0\preflight
+> tsx packages/cli/src/bin.ts "scan" "D:/preflight-repos/ai-chatbot" "--no-color"
+
+
+DISCOVER  49 files · 12 routes · 1 reach a paid AI call  1.1 s
+
+  /api/auth/guest  GET · app/(auth)/api/auth/guest/route.ts  (no paid calls)
+  /api/chat  POST,DELETE · app/(chat)/api/chat/route.ts  -> vercel-ai-sdk via generateTitleFromUserMessage, vercel-ai-sdk (stream), vercel-ai-sdk (stream) via requestSuggestions
+  /api/chat/[id]/stream  GET · app/(chat)/api/chat/[id]/stream/route.ts  (no paid calls)
+  /api/document  POST,GET,DELETE · app/(chat)/api/document/route.ts  (no paid calls)
+  /api/files/upload  POST · app/(chat)/api/files/upload/route.ts  (no paid calls)
+  /api/history  GET,DELETE · app/(chat)/api/history/route.ts  (no paid calls)
+  /api/messages  GET · app/(chat)/api/messages/route.ts  (no paid calls)
+  /api/models  GET · app/(chat)/api/models/route.ts  (no paid calls)
+  /api/suggestions  GET · app/(chat)/api/suggestions/route.ts  (no paid calls)
+  /api/vote  PATCH,GET · app/(chat)/api/vote/route.ts  (no paid calls)
+  action:app/(auth)/actions.ts  ACTION:login,ACTION:register · app/(auth)/actions.ts  (no paid calls)
+  action:app/(chat)/actions.ts  ACTION:saveChatModelAsCookie,ACTION:deleteTrailingMessages,ACTION:updateChatVisibility · app/(chat)/actions.ts  (no paid calls)
+
+  FAIL     app/(chat)/api/chat/route.ts:269        no max_tokens: every answer may run to the model's maximum
+  FAIL     app/(chat)/api/chat/route.ts:269        streaming call does not receive req.signal: generation continues after the user closes the tab
+  FAIL     lib/ai/generate-title.ts:16             no max_tokens: every answer may run to the model's maximum
+  FAIL     lib/ai/tools/request-suggestions.ts:42  no max_tokens: every answer may run to the model's maximum
+  FAIL     lib/ai/tools/request-suggestions.ts:42  streaming call does not receive req.signal: generation continues after the user closes the tab
+  WARN     app/(chat)/api/chat/route.ts:70         login required, but no rate limit: one signed-in account can still call it without limit
+  PASS     app/(chat)/api/chat/route.ts:70         input length is checked or trimmed
+
+NOT FOLLOWED  (could not see inside; not proven safe)
+  app/(auth)/actions.ts:28  could not follow signIn() from "./auth"
+  app/(auth)/actions.ts:70  could not follow signIn() from "./auth"
+  app/(auth)/api/auth/guest/route.ts:25  could not follow signIn() from "@/app/(auth)/auth"
+  app/(chat)/actions.ts:19  could not follow auth() from "@/app/(auth)/auth"
+  app/(chat)/actions.ts:47  could not follow auth() from "@/app/(auth)/auth"
+  app/(chat)/api/chat/route.ts:86  could not follow auth() from "@/app/(auth)/auth"
+  app/(chat)/api/chat/route.ts:455  could not follow auth() from "@/app/(auth)/auth"
+  app/(chat)/api/document/route.ts:62  could not follow auth() from "@/app/(auth)/auth"
+  app/(chat)/api/document/route.ts:30  could not follow auth() from "@/app/(auth)/auth"
+  app/(chat)/api/document/route.ts:129  could not follow auth() from "@/app/(auth)/auth"
+  app/(chat)/api/files/upload/route.ts:19  could not follow auth() from "@/app/(auth)/auth"
+  app/(chat)/api/history/route.ts:23  could not follow auth() from "@/app/(auth)/auth"
+  app/(chat)/api/history/route.ts:40  could not follow auth() from "@/app/(auth)/auth"
+  app/(chat)/api/messages/route.ts:14  could not follow auth() from "@/app/(auth)/auth"
+  app/(chat)/api/suggestions/route.ts:16  could not follow auth() from "@/app/(auth)/auth"
+  app/(chat)/api/vote/route.ts:63  could not follow auth() from "@/app/(auth)/auth"
+  app/(chat)/api/vote/route.ts:28  could not follow auth() from "@/app/(auth)/auth"
+
+RESULT  0 critical · 5 failing · 1 to review  exit 1
+NEXT    Static findings show where to look. `preflight check` proves each one with live requests.
+ ELIFECYCLE  Command failed with exit code 1.

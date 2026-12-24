@@ -117,6 +117,8 @@ export interface RouteReport {
   exposure?: ExposureBreakdown;
   /** Static (and AI-reviewed) findings for this route. */
   findings?: ScanFinding[];
+  /** Set when the handler is already wrapped with withPreflight(): where its limits are written. */
+  guard?: { file: string; line: number; wrapper: string };
 }
 
 export interface CheckReport {

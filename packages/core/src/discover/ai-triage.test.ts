@@ -4,9 +4,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { scanProject } from "./scan.ts";
 import { aiTriage, triageItems } from "./ai-triage.ts";
+import { sampleApp } from "../test-fixtures.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const SAMPLE = path.resolve(here, "../../../../apps/sample-app");
+const SAMPLE = sampleApp();
 
 /** A fake Gemini that answers every question with `answer`, recording what it was sent. */
 function fakeGemini(answer: object, sent: string[] = []): typeof fetch {

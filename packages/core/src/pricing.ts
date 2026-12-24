@@ -31,8 +31,11 @@ export const PRICES = {
   } as Record<string, HostingPrice>,
 };
 
+/** `check` refuses unknown models up front; this throws rather than price one model as another. */
 export function modelPrice(model: string): ModelPrice {
-  return PRICES.models[model] ?? PRICES.models["gpt-4o-mini"];
+  const m = PRICES.models[model];
+  if (!m) throw new Error(`no price for model "${model}" (known: ${Object.keys(PRICES.models).join(", ")})`);
+  return m;
 }
 
 export function hostingPrice(host: string): HostingPrice {

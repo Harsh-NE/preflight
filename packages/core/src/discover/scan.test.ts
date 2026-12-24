@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { scanProject } from "./scan.ts";
-import { helperApp } from "../test-fixtures.ts";
+import { helperApp, sampleApp } from "../test-fixtures.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const SAMPLE = path.resolve(here, "../../../../apps/sample-app");
+const SAMPLE = sampleApp();
 const FIXTURE = helperApp();
 const sig = (f: { severity: string; failureId: string; file: string }) => `${f.severity} ${f.failureId} ${f.file}`;
 

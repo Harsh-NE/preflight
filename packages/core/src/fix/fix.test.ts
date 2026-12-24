@@ -6,14 +6,14 @@ import path from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { ConfigSchema } from "../config.ts";
 import { scanProject } from "../discover/scan.ts";
-import { helperApp } from "../test-fixtures.ts";
+import { helperApp, linkModules, sampleApp } from "../test-fixtures.ts";
 import type { CheckReport, ProbeResult } from "../types.ts";
 import { applyEdits, planFixes } from "./plan.ts";
 import { newTsErrors, runUndo, typecheck } from "./apply.ts";
 import { GUARD_FILE_TS } from "./guard-template.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const SAMPLE = path.resolve(here, "../../../../apps/sample-app");
+const SAMPLE = sampleApp();
 const FIXTURE = helperApp();
 const config = ConfigSchema.parse({});
 
@@ -21,7 +21,7 @@ const config = ConfigSchema.parse({});
 function sampleCopy(): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pf-fix-"));
   for (const f of ["app", "lib", "tsconfig.json", "package.json", "next-env.d.ts"]) fs.cpSync(path.join(SAMPLE, f), path.join(dir, f), { recursive: true });
-  fs.symlinkSync(path.join(SAMPLE, "node_modules"), path.join(dir, "node_modules"), "dir");
+  linkModules(dir);
   return dir;
 }
 
@@ -141,14 +141,22 @@ test("guard: 413 before any counting, 429 per client, route budget stops forged 
   assert.equal((await handler(req("1.1.1.1", { question: "b".repeat(101) }))).status, 413);
   const long = { messages: Array.from({ length: 5 }, () => ({ role: "user", content: "c".repeat(90) })) };
   assert.equal((await handler(req("1.1.1.1", long))).status, 200, "a long chat of short messages is fine");
+  // a document pasted earlier in the chat, then a short question: a real conversation, not an attack
+  const history = { messages: [{ role: "user", content: "d".repeat(2_000) }, { role: "assistant", content: "ok" }, { role: "user", content: "and now?" }] };
+  assert.equal((await handler(req("9.9.9.9", history))).status, 200, "a long earlier message with a short newest one passes");
+  // ...but the whole body is still bounded (32 x maxInputChars = 3,200 here)
+  const huge = { messages: [{ role: "user", content: "e".repeat(3_300) }, { role: "user", content: "hi" }] };
+  assert.equal((await handler(req("9.9.9.9", huge))).status, 413);
+  assert.equal((await handler(req("9.9.9.9", { prompt: "f".repeat(101) }))).status, 413, "single-turn { prompt } falls back to every text field");
   assert.equal((await handler(req("1.1.1.1", { q: "hi" }))).status, 200);
   assert.equal((await handler(req("1.1.1.1", { q: "hi" }))).status, 200);
   const limited = await handler(req("1.1.1.1", { q: "hi" }));
   assert.equal(limited.status, 429);
   assert.ok(Number(limited.headers.get("retry-after")) > 0);
   // forged IPs: each new identity gets through until the route budget (5) is spent
-  const forged = await Promise.all(["2.2.2.2", "3.3.3.3", "4.4.4.4", "5.5.5.5"].map((ip) => handler(req(ip, { q: "hi" }))));
-  assert.deepEqual(forged.map((r) => r.status), [200, 200, 429, 429]);
+  // the route budget (5) already holds 4 (three from 1.1.1.1, one history request): one more gets in
+  const forged = await Promise.all(["2.2.2.2", "3.3.3.3", "4.4.4.4"].map((ip) => handler(req(ip, { q: "hi" }))));
+  assert.deepEqual(forged.map((r) => r.status), [200, 429, 429]);
   assert.equal(calls, 5);
   fs.rmSync(dir, { recursive: true, force: true });
 });

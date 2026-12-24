@@ -20,9 +20,9 @@ export interface PreflightLimits {
   maxRpm: number;
   /** Requests a minute the whole route may serve, all clients together. */
   routeRpm: number;
-  /** Longest single message or text field accepted, in characters. */
+  /** Longest newest message (or, without a messages array, longest text field), in characters. */
   maxInputChars: number;
-  /** Largest request body accepted, in characters. Default: 8 x maxInputChars. */
+  /** Largest whole request body, in characters: bounds the earlier history. Default: 32 x maxInputChars. */
   maxBodyChars?: number;
   /** Return the signed-in user's id to count per user instead of per IP. */
   getUserId?: (req: Request) => string | null | undefined | Promise<string | null | undefined>;
@@ -74,9 +74,11 @@ async function inputProblem(req: Request, maxInputChars: number, maxBodyChars: n
     return text.length > maxInputChars ? \`Message too long (limit \${maxInputChars.toLocaleString("en-US")} characters).\` : null;
   }
   const messages = (body as { messages?: unknown })?.messages;
-  // A chat history may be long as a whole (the body limit covers that); each message must be bounded.
-  const longest = Array.isArray(messages) ? Math.max(0, ...messages.map((m) => longestText(m))) : longestText(body);
-  return longest > maxInputChars ? \`Message too long (limit \${maxInputChars.toLocaleString("en-US")} characters).\` : null;
+  // Chats: only the newest message must be short; the history (an earlier pasted document,
+  // say) is bounded by the body limit above. Single-turn bodies ({ prompt }, { question }):
+  // every text field must be short.
+  const newest = Array.isArray(messages) && messages.length ? longestText(messages[messages.length - 1]) : longestText(body);
+  return newest > maxInputChars ? \`Message too long (limit \${maxInputChars.toLocaleString("en-US")} characters).\` : null;
 }
 
 export function withPreflight<R extends Request, A extends unknown[]>(
@@ -85,7 +87,7 @@ export function withPreflight<R extends Request, A extends unknown[]>(
 ): (req: R, ...rest: A) => Promise<Response> {
   const clients = new Map<string, Window>();
   const route: Window = { start: 0, count: 0 };
-  const maxBodyChars = limits.maxBodyChars ?? limits.maxInputChars * 8;
+  const maxBodyChars = limits.maxBodyChars ?? limits.maxInputChars * 32;
 
   return async (req, ...rest) => {
     const tooBig = await inputProblem(req, limits.maxInputChars, maxBodyChars);
