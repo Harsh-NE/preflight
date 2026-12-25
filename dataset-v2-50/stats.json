@@ -1,0 +1,92 @@
+{
+  "spec_sha256": "c5c84624c293d2597f6470e86488763d67e90c422acaa02ce63801f36642576d",
+  "format": "preflight-slm/1",
+  "study": "dataset-v2-50",
+  "heldOutRepos": 20,
+  "problems": [],
+  "train": {
+    "rows": 2743,
+    "droppedAsDuplicates": 0,
+    "real": 292,
+    "realRepos": 25,
+    "realMutations": 106,
+    "negativeShare": 0.332,
+    "decoyShare": 0.145,
+    "claims": 4315,
+    "claimsByKind": {
+      "output_cap": 1000,
+      "rate_limit": 685,
+      "input_check": 703,
+      "abort_signal": 696,
+      "retry_bound": 487,
+      "auth_gate": 744
+    },
+    "bases": {
+      "synthetic-bolt": 480,
+      "synthetic-acme": 480,
+      "real": 292,
+      "fixture-helper-app": 6,
+      "synthetic-delta": 480,
+      "synthetic-ember": 480,
+      "synthetic-cobalt": 480,
+      "fixture-real-world": 27,
+      "studybuddy": 18
+    },
+    "userChars": {
+      "mean": 1808,
+      "max": 6131
+    }
+  },
+  "val": {
+    "rows": 250,
+    "droppedAsDuplicates": 0,
+    "real": 10,
+    "realRepos": 5,
+    "realMutations": 0,
+    "negativeShare": 0.284,
+    "decoyShare": 0.144,
+    "claims": 454,
+    "claimsByKind": {
+      "output_cap": 91,
+      "rate_limit": 76,
+      "input_check": 71,
+      "abort_signal": 71,
+      "retry_bound": 61,
+      "auth_gate": 84
+    },
+    "bases": {
+      "synthetic-yarrow": 240,
+      "real": 10
+    },
+    "userChars": {
+      "mean": 1656,
+      "max": 5913
+    }
+  },
+  "test": {
+    "rows": 409,
+    "droppedAsDuplicates": 0,
+    "real": 49,
+    "realRepos": 20,
+    "realMutations": 0,
+    "negativeShare": 0.311,
+    "decoyShare": 0.166,
+    "claims": 700,
+    "claimsByKind": {
+      "output_cap": 155,
+      "rate_limit": 108,
+      "input_check": 136,
+      "abort_signal": 103,
+      "retry_bound": 70,
+      "auth_gate": 128
+    },
+    "bases": {
+      "synthetic-zephyr": 360,
+      "real": 49
+    },
+    "userChars": {
+      "mean": 1919,
+      "max": 6239
+    }
+  }
+}

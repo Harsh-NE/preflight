@@ -1,0 +1,773 @@
+[
+  {
+    "index": 0,
+    "repo": "moazamdotdev/shadway",
+    "commit": "2067deb11496e63c9376e042a5d8e0d1fe2ec9a5",
+    "license": "MIT",
+    "stars": 37,
+    "tier": "popular",
+    "family": "real:moazamdotdev/shadway",
+    "routes": [
+      "/api/chatbot",
+      "/api/generate-component",
+      "/api/generate-suggestions",
+      "/api/vibecode/generate-details"
+    ],
+    "split50": "train",
+    "split30": "unused"
+  },
+  {
+    "index": 1,
+    "repo": "gderamchi/harmony",
+    "commit": "6f7e5c843863fb7eb1145195f93a12a92a04677c",
+    "license": "Apache-2.0",
+    "stars": 0,
+    "tier": "small",
+    "family": "real:gderamchi/harmony",
+    "routes": [
+      "/api/ai/ask"
+    ],
+    "split50": "train",
+    "split30": "unused"
+  },
+  {
+    "index": 2,
+    "repo": "ibelick/prompt-kit",
+    "commit": "5a9496635cc0e1bf7679fe2a9e35d9b36b99c08a",
+    "license": "MIT",
+    "stars": 3223,
+    "tier": "popular",
+    "family": "real:ibelick/prompt-kit",
+    "routes": [
+      "/api/demo/chatbot",
+      "/api/demo/tool-calling",
+      "/api/primitives/chatbot",
+      "/api/primitives/tool-calling"
+    ],
+    "split50": "val",
+    "split30": "val"
+  },
+  {
+    "index": 3,
+    "repo": "gjkeller/keller.cv",
+    "commit": "fe8d3e9738534844d911e7181e85f1df34e8b1f9",
+    "license": "MIT",
+    "stars": 1,
+    "tier": "small",
+    "family": "real:gjkeller/keller.cv",
+    "routes": [
+      "/api/chat"
+    ],
+    "split50": "val",
+    "split30": "val"
+  },
+  {
+    "index": 4,
+    "repo": "fuma-nama/mixedbread-chat",
+    "commit": "19ad6b620e904ddbcdf43186fddaa97100c1f181",
+    "license": "MIT",
+    "stars": 13,
+    "tier": "popular",
+    "family": "real:fuma-nama/mixedbread-chat",
+    "routes": [
+      "/api/chat"
+    ],
+    "split50": "test",
+    "split30": "test"
+  },
+  {
+    "index": 5,
+    "repo": "jatin12-alt/CodeSense-AI",
+    "commit": "bbe79caf6a282aef2145b3300918316c4572c032",
+    "license": "MIT",
+    "stars": 2,
+    "tier": "small",
+    "family": "real:jatin12-alt/CodeSense-AI",
+    "routes": [
+      "/api/chat",
+      "/api/demo",
+      "/api/health",
+      "/api/readme",
+      "/api/review"
+    ],
+    "split50": "test",
+    "split30": "test"
+  },
+  {
+    "index": 6,
+    "repo": "Kevin-Liu-01/Loop",
+    "commit": "f2be37da8515ef855e893e11ab1caef9b4a21908",
+    "license": "MIT",
+    "stars": 17,
+    "tier": "popular",
+    "family": "real:Kevin-Liu-01/Loop",
+    "routes": [
+      "/api/agents/run",
+      "/api/chat",
+      "/api/conversations/title",
+      "/api/sandbox/run"
+    ],
+    "split50": "test",
+    "split30": "test"
+  },
+  {
+    "index": 7,
+    "repo": "cyrilkups/Portfolio",
+    "commit": "7f990fab3b74b96c0082d4c2144e58941efde777",
+    "license": "MIT",
+    "stars": 0,
+    "tier": "small",
+    "family": "real:cyrilkups/Portfolio",
+    "routes": [
+      "/api/portfolio-chat"
+    ],
+    "split50": "test",
+    "split30": "test"
+  },
+  {
+    "index": 8,
+    "repo": "KasPeR0990/yurei-app",
+    "commit": "1eb187f969043a804d4a8a63a5f4e87fc6d4e43d",
+    "license": "Apache-2.0",
+    "stars": 41,
+    "tier": "popular",
+    "family": "real:KasPeR0990/yurei-app",
+    "routes": [
+      "/api/search"
+    ],
+    "split50": "train",
+    "split30": "unused"
+  },
+  {
+    "index": 9,
+    "repo": "HeXiaoShu520/mermaid-visual-editor",
+    "commit": "d1548730a98106b9a99b363c9b58e031d682adc8",
+    "license": "MIT",
+    "stars": 0,
+    "tier": "small",
+    "family": "real:HeXiaoShu520/mermaid-visual-editor",
+    "routes": [
+      "/api/chat",
+      "/api/convert"
+    ],
+    "split50": "train",
+    "split30": "unused"
+  },
+  {
+    "index": 10,
+    "repo": "SAGAR-TAMANG/sagartamang.com",
+    "commit": "9ac6770c4da208e3322d59a94ad3dbe353b77e50",
+    "license": "MIT",
+    "stars": 22,
+    "tier": "popular",
+    "family": "real:portfolio-chat-template",
+    "routes": [
+      "/api/chat"
+    ],
+    "split50": "train",
+    "split30": "unused"
+  },
+  {
+    "index": 11,
+    "repo": "jha16rohit/knowsamvidhan",
+    "commit": "d132bfaeaf66532bbb3de7617cd4f43d1f59d5dc",
+    "license": "MIT",
+    "stars": 0,
+    "tier": "small",
+    "family": "real:jha16rohit/knowsamvidhan",
+    "routes": [
+      "/api/tts"
+    ],
+    "split50": "train",
+    "split30": "unused"
+  },
+  {
+    "index": 12,
+    "repo": "GrapeCityXA/spreadjs-ai-agent",
+    "commit": "8d221ec74eadf54e01b782907eb76a7d88b261a8",
+    "license": "Apache-2.0",
+    "stars": 10,
+    "tier": "popular",
+    "family": "real:GrapeCityXA/spreadjs-ai-agent",
+    "routes": [
+      "/api/chat",
+      "/api/title"
+    ],
+    "split50": "train",
+    "split30": "unused"
+  },
+  {
+    "index": 13,
+    "repo": "MentterLabs/fourthchat",
+    "commit": "9a23306988062477542b20d0244b8c33c75d0f6a",
+    "license": "MIT",
+    "stars": 1,
+    "tier": "small",
+    "family": "real:MentterLabs/fourthchat",
+    "routes": [
+      "/api/chat",
+      "/api/webhooks/incoming",
+      "/api/widget/chat"
+    ],
+    "split50": "val",
+    "split30": "unused"
+  },
+  {
+    "index": 14,
+    "repo": "instavm/coderunner-ui",
+    "commit": "d471f3905fcfd9bc8d4319d9a195d05dea71412c",
+    "license": "Apache-2.0",
+    "stars": 201,
+    "tier": "popular",
+    "family": "real:instavm/coderunner-ui",
+    "routes": [
+      "/api/chat"
+    ],
+    "split50": "test",
+    "split30": "test"
+  },
+  {
+    "index": 15,
+    "repo": "sandysptra09/sipor-ma-app",
+    "commit": "d77ae36c42a362b9e874ef331ce23610e57556a2",
+    "license": "MIT",
+    "stars": 2,
+    "tier": "small",
+    "family": "real:sandysptra09/sipor-ma-app",
+    "routes": [
+      "/api/analyze-report",
+      "/api/chat"
+    ],
+    "split50": "test",
+    "split30": "test"
+  },
+  {
+    "index": 16,
+    "repo": "igorfelipeduca/aqua",
+    "commit": "d72926188b9b7259bd513f1502ba8c75e60a09df",
+    "license": "MIT",
+    "stars": 27,
+    "tier": "popular",
+    "family": "real:igorfelipeduca/aqua",
+    "routes": [
+      "/api/chat"
+    ],
+    "split50": "test",
+    "split30": "test"
+  },
+  {
+    "index": 17,
+    "repo": "itamarhanan/paperless",
+    "commit": "bf4f9fcf42a8e8c74948fb2b2e5eb80d8a5909a6",
+    "license": "MIT",
+    "stars": 0,
+    "tier": "small",
+    "family": "real:itamarhanan/paperless",
+    "routes": [
+      "/api/chat",
+      "/api/discover/ask",
+      "/api/enhance"
+    ],
+    "split50": "test",
+    "split30": "test"
+  },
+  {
+    "index": 18,
+    "repo": "unav4ila8le/foliofox",
+    "commit": "df349a793523c14280bad816a423a29db36d7fdd",
+    "license": "MIT",
+    "stars": 136,
+    "tier": "popular",
+    "family": "real:unav4ila8le/foliofox",
+    "routes": [
+      "/api/ai/chat",
+      "/api/ai/extract-positions",
+      "/api/cron/review-stale-symbols"
+    ],
+    "split50": "train",
+    "split30": "unused"
+  },
+  {
+    "index": 19,
+    "repo": "shiwani42/recall-desk",
+    "commit": "b8ab0fd2fe8ea343fc4afe137906499544172b40",
+    "license": "MIT",
+    "stars": 0,
+    "tier": "small",
+    "family": "real:shiwani42/recall-desk",
+    "routes": [
+      "/api/ai/claude"
+    ],
+    "split50": "train",
+    "split30": "train"
+  },
+  {
+    "index": 20,
+    "repo": "lokeswaran-aj/open-fiesta",
+    "commit": "ced750b23d53d504bd4e50e8d4dafc9f7b3af1b6",
+    "license": "Apache-2.0",
+    "stars": 26,
+    "tier": "popular",
+    "family": "real:lokeswaran-aj/open-fiesta",
+    "routes": [
+      "/api/chat",
+      "/api/image",
+      "/api/models",
+      "/api/title"
+    ],
+    "split50": "test",
+    "split30": "test"
+  },
+  {
+    "index": 21,
+    "repo": "samir0607/doc-assistant",
+    "commit": "971e7568dab78230b5b6f161360e3da8de66516a",
+    "license": "MIT",
+    "stars": 1,
+    "tier": "small",
+    "family": "real:samir0607/doc-assistant",
+    "routes": [
+      "/api/chat"
+    ],
+    "split50": "test",
+    "split30": "test"
+  },
+  {
+    "index": 22,
+    "repo": "x1xhlol/zero-calendar",
+    "commit": "5e277794ee524082bc2f1ffff20e3b273c396e23",
+    "license": "MIT",
+    "stars": 368,
+    "tier": "popular",
+    "family": "real:x1xhlol/zero-calendar",
+    "routes": [
+      "/api/ai/chat"
+    ],
+    "split50": "val",
+    "split30": "unused"
+  },
+  {
+    "index": 23,
+    "repo": "eNVy047/narayan.xoraxi.com",
+    "commit": "f8df251ec22f54e91dfa241ed4e686b197a76045",
+    "license": "MIT",
+    "stars": 0,
+    "tier": "small",
+    "family": "real:portfolio-chat-template",
+    "routes": [
+      "/api/chat"
+    ],
+    "split50": "train",
+    "split30": "unused"
+  },
+  {
+    "index": 24,
+    "repo": "victorcodess/nexus-ui",
+    "commit": "d69deec19ee2f13a5e14cd3dac5a6ff7fe44c8d3",
+    "license": "MIT",
+    "stars": 132,
+    "tier": "popular",
+    "family": "real:victorcodess/nexus-ui",
+    "routes": [
+      "/api/chat",
+      "/api/demo/chat",
+      "/api/demo/questions-chat"
+    ],
+    "split50": "train",
+    "split30": "train"
+  },
+  {
+    "index": 25,
+    "repo": "james-julius/recursive-gpt",
+    "commit": "cfc206282af3e616ad59db3b3f4477c0fba5883e",
+    "license": "MIT",
+    "stars": 0,
+    "tier": "small",
+    "family": "real:james-julius/recursive-gpt",
+    "routes": [
+      "/api/chat",
+      "/api/similar_topics"
+    ],
+    "split50": "train",
+    "split30": "train"
+  },
+  {
+    "index": 26,
+    "repo": "DayuanJiang/next-ai-draw-io",
+    "commit": "de622acf32337e7310ad6c5503300d78efd125f1",
+    "license": "Apache-2.0",
+    "stars": 37698,
+    "tier": "popular",
+    "family": "real:next-ai-draw-io",
+    "routes": [
+      "/api/admin/test-model",
+      "/api/chat",
+      "/api/validate-diagram",
+      "/api/validate-model"
+    ],
+    "split50": "train",
+    "split30": "unused"
+  },
+  {
+    "index": 27,
+    "repo": "MeiSiristhebest/mystic",
+    "commit": "609a4d4d68a524ac2e0723a84fabd202261ae7bc",
+    "license": "MIT",
+    "stars": 2,
+    "tier": "small",
+    "family": "real:MeiSiristhebest/mystic",
+    "routes": [
+      "/api/ai"
+    ],
+    "split50": "train",
+    "split30": "train"
+  },
+  {
+    "index": 28,
+    "repo": "aubler/SelfyAI",
+    "commit": "739f90baea952f3fca5120fe22f1b50e25c122c1",
+    "license": "MIT",
+    "stars": 246,
+    "tier": "popular",
+    "family": "real:aubler/SelfyAI",
+    "routes": [
+      "/api/chat"
+    ],
+    "split50": "train",
+    "split30": "unused"
+  },
+  {
+    "index": 29,
+    "repo": "twinnybloggers/chatbot-ui",
+    "commit": "322577c28e42170438d3478e7c1b26a7eb24f24f",
+    "license": "MIT",
+    "stars": 0,
+    "tier": "small",
+    "family": "real:chatbot-ui-fork",
+    "routes": [
+      "/api/chat/anthropic",
+      "/api/chat/azure",
+      "/api/chat/google",
+      "/api/chat/mistral",
+      "/api/chat/openai",
+      "/api/command"
+    ],
+    "split50": "train",
+    "split30": "unused"
+  },
+  {
+    "index": 30,
+    "repo": "harshith-vaddiparthy/UGC-dashboard",
+    "commit": "274c42cc56864fb34c17b56e4743386aa4332e3f",
+    "license": "MIT",
+    "stars": 31,
+    "tier": "popular",
+    "family": "real:harshith-vaddiparthy/UGC-dashboard",
+    "routes": [
+      "/api/prompt/improve"
+    ],
+    "split50": "test",
+    "split30": "test"
+  },
+  {
+    "index": 31,
+    "repo": "Brainfuel-Quantum-Ai-Labs/DebtShield",
+    "commit": "688853cf4b0b9120ce5f72708ecc438e636d4d9a",
+    "license": "MIT",
+    "stars": 1,
+    "tier": "small",
+    "family": "real:Brainfuel-Quantum-Ai-Labs/DebtShield",
+    "routes": [
+      "/api/ai/plan"
+    ],
+    "split50": "val",
+    "split30": "unused"
+  },
+  {
+    "index": 32,
+    "repo": "chadkunsman/next-ai-draw-io",
+    "commit": "78be33b9eca3587bdbcc80fa49ffe3179ff398eb",
+    "license": "Apache-2.0",
+    "stars": 11,
+    "tier": "popular",
+    "family": "real:next-ai-draw-io",
+    "routes": [
+      "/api/chat"
+    ],
+    "split50": "train",
+    "split30": "unused"
+  },
+  {
+    "index": 33,
+    "repo": "deepu0/frontend-junction",
+    "commit": "1e3936cb825bb16d203b02ef7e84d27b59060729",
+    "license": "Unlicense",
+    "stars": 2,
+    "tier": "small",
+    "family": "real:deepu0/frontend-junction",
+    "routes": [
+      "/api/pipeline/auto-process",
+      "/api/pipeline/manage",
+      "/api/pipeline/process",
+      "/api/summarize"
+    ],
+    "split50": "test",
+    "split30": "test"
+  },
+  {
+    "index": 34,
+    "repo": "izhan0102/exdeck",
+    "commit": "a274ad7682010b44b915644fe242a8b548227848",
+    "license": "MIT",
+    "stars": 12,
+    "tier": "popular",
+    "family": "real:izhan0102/exdeck",
+    "routes": [
+      "/api/analyse",
+      "/api/clarify",
+      "/api/diagram",
+      "/api/doc-table",
+      "/api/edit-deck",
+      "/api/edit-doc",
+      "/api/edit-slide",
+      "/api/exai"
+    ],
+    "split50": "test",
+    "split30": "test"
+  },
+  {
+    "index": 35,
+    "repo": "rachelmiller8833-hub/ArchAI",
+    "commit": "ee734e25b4ac326573b05cb02366d93d000e24f7",
+    "license": "MIT",
+    "stars": 0,
+    "tier": "small",
+    "family": "real:rachelmiller8833-hub/ArchAI",
+    "routes": [
+      "/api/continue",
+      "/api/debate",
+      "/api/extract-concepts",
+      "/api/generate-prototypes",
+      "/api/generate-refined"
+    ],
+    "split50": "test",
+    "split30": "test"
+  },
+  {
+    "index": 36,
+    "repo": "cos43/flowpilot",
+    "commit": "3019587d6158c3eea0762a8a465f4ce4656a3f98",
+    "license": "MIT",
+    "stars": 201,
+    "tier": "popular",
+    "family": "real:cos43/flowpilot",
+    "routes": [
+      "/api/chat",
+      "/api/diagram-repair",
+      "/api/model-compare",
+      "/api/model-validation",
+      "/api/ppt/blueprint",
+      "/api/ppt/render-slide"
+    ],
+    "split50": "train",
+    "split30": "train"
+  },
+  {
+    "index": 37,
+    "repo": "sa-fw-an/ChatGpt-Clone",
+    "commit": "90b1295ee5cbe6cb5b864b18375d0fbd0835a4d9",
+    "license": "MIT",
+    "stars": 0,
+    "tier": "small",
+    "family": "real:sa-fw-an/ChatGpt-Clone",
+    "routes": [
+      "/api/chat",
+      "/api/chats/message",
+      "/api/file-process",
+      "/api/file-upload",
+      "/api/image-process",
+      "/api/process-file",
+      "/api/test-ai",
+      "/api/test-document-process"
+    ],
+    "split50": "train",
+    "split30": "train"
+  },
+  {
+    "index": 38,
+    "repo": "MxCorpIn/Repolyze",
+    "commit": "042469ec176dbf322320348a865eea3d52b5ced6",
+    "license": "MIT",
+    "stars": 267,
+    "tier": "popular",
+    "family": "real:MxCorpIn/Repolyze",
+    "routes": [
+      "/api/analyze"
+    ],
+    "split50": "train",
+    "split30": "unused"
+  },
+  {
+    "index": 39,
+    "repo": "Naggin/moneyzin",
+    "commit": "e669c889dcdf9debd62ad17987d5884e7594ba5d",
+    "license": "MIT",
+    "stars": 0,
+    "tier": "small",
+    "family": "real:Naggin/moneyzin",
+    "routes": [
+      "/api/webhooks/zapi"
+    ],
+    "split50": "train",
+    "split30": "train"
+  },
+  {
+    "index": 40,
+    "repo": "senbo1/chat0",
+    "commit": "7257573ac4cee6d06495bec4f00adbd8cc2f5001",
+    "license": "MIT",
+    "stars": 737,
+    "tier": "popular",
+    "family": "real:senbo1/chat0",
+    "routes": [
+      "/api/chat",
+      "/api/completion"
+    ],
+    "split50": "train",
+    "split30": "unused"
+  },
+  {
+    "index": 41,
+    "repo": "drali9696/hgh",
+    "commit": "64ee90e5b6a38113ed19c9145fb19cdb6036c67f",
+    "license": "MIT",
+    "stars": 0,
+    "tier": "small",
+    "family": "real:drali9696/hgh",
+    "routes": [
+      "/api/chat",
+      "/api/cohere"
+    ],
+    "split50": "train",
+    "split30": "train"
+  },
+  {
+    "index": 42,
+    "repo": "RanitDERIA/Chefini",
+    "commit": "81f0af6cc29f82830e80ecd3ed4c6ec34266e02f",
+    "license": "MIT",
+    "stars": 69,
+    "tier": "popular",
+    "family": "real:RanitDERIA/Chefini",
+    "routes": [
+      "/api/batch",
+      "/api/debug-dish",
+      "/api/generate",
+      "/api/validate-content",
+      "/dashboard/generate"
+    ],
+    "split50": "train",
+    "split30": "unused"
+  },
+  {
+    "index": 43,
+    "repo": "newutopiaexpress/swift-ai-voice-assistant-v2",
+    "commit": "298e2b27a49d242ebf436240b721b35b0e76f14c",
+    "license": "MIT",
+    "stars": 0,
+    "tier": "small",
+    "family": "real:newutopiaexpress/swift-ai-voice-assistant-v2",
+    "routes": [
+      "/api"
+    ],
+    "split50": "test",
+    "split30": "test"
+  },
+  {
+    "index": 44,
+    "repo": "openai/openai-sora-sample-app",
+    "commit": "1bd8b5cd47064cfd55b1ee31c7c8e7a6c558889b",
+    "license": "MIT",
+    "stars": 103,
+    "tier": "popular",
+    "family": "real:openai/openai-sora-sample-app",
+    "routes": [
+      "/api/suggest-prompt",
+      "/api/video-title"
+    ],
+    "split50": "test",
+    "split30": "test"
+  },
+  {
+    "index": 45,
+    "repo": "zixing8284/fancy-term",
+    "commit": "1ef180f6000d90f40b300e96ea52da82a0e85009",
+    "license": "MIT",
+    "stars": 0,
+    "tier": "small",
+    "family": "real:zixing8284/fancy-term",
+    "routes": [
+      "/api/chat"
+    ],
+    "split50": "test",
+    "split30": "test"
+  },
+  {
+    "index": 46,
+    "repo": "openshiporg/openfront",
+    "commit": "62e5321076707546b20024328f52ce2be5953a97",
+    "license": "MIT",
+    "stars": 166,
+    "tier": "popular",
+    "family": "real:openshiporg/openfront",
+    "routes": [
+      "/api/completion"
+    ],
+    "split50": "test",
+    "split30": "test"
+  },
+  {
+    "index": 47,
+    "repo": "AlbertCJC/openclaude",
+    "commit": "edc5b6ec5f167bcc85d9b0975f90115a0b74b554",
+    "license": "MIT",
+    "stars": 3,
+    "tier": "small",
+    "family": "real:AlbertCJC/openclaude",
+    "routes": [
+      "/api/chat",
+      "/api/compact"
+    ],
+    "split50": "test",
+    "split30": "test"
+  },
+  {
+    "index": 48,
+    "repo": "heysagnik/diy-analytics",
+    "commit": "a72b94d804a31e8da31e3b2641e41864ca0ea53c",
+    "license": "MIT",
+    "stars": 34,
+    "tier": "popular",
+    "family": "real:heysagnik/diy-analytics",
+    "routes": [
+      "/api/chat"
+    ],
+    "split50": "test",
+    "split30": "test"
+  },
+  {
+    "index": 49,
+    "repo": "ProofPal/stellar-proof",
+    "commit": "464d683548054833df94e85d050fde352c822a2e",
+    "license": "MIT",
+    "stars": 5,
+    "tier": "small",
+    "family": "real:ProofPal/stellar-proof",
+    "routes": [
+      "/api/ai",
+      "/api/ai-search"
+    ],
+    "split50": "train",
+    "split30": "unused"
+  }
+]

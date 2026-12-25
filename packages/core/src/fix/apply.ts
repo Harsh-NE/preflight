@@ -94,6 +94,8 @@ export interface FixOptions {
   dryRun?: boolean;
   /** Write even when the files have uncommitted changes or no git repository is found. */
   force?: boolean;
+  /** inline (default): limits written into each route; helper: a shared guard file + withPreflight(). */
+  style?: "inline" | "helper";
   /** Skip the type check before and after (faster; verify still checks). */
   noTypecheck?: boolean;
   log?: (msg: string) => void;
@@ -123,7 +125,7 @@ export async function runFix(opts: FixOptions): Promise<FixResult> {
   const { config } = loadConfig(project, opts.configFile);
   const last = loadLastCheck(project);
   const scan = scanProject(project);
-  const plan = planFixes(scan, last?.report ?? null, config);
+  const plan = planFixes(scan, last?.report ?? null, config, { style: opts.style });
   const targets = [...plan.files.keys(), ...(plan.guard ? [plan.guard.file] : [])];
   const res: FixResult = { plan, written: [], rolledBack: [], git: { repo: false, dirty: [] }, usedCheck: last?.savedAt ?? null, ts: null };
   if (!targets.length || opts.dryRun) return res;

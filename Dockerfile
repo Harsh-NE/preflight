@@ -47,6 +47,7 @@ RUN printf '{"type":"module","private":true,"dependencies":{"js-tiktoken":"1.0.2
 # The runner, and what the build step produced for it.
 COPY apps/web-runner/server.ts apps/web-runner/queue.ts apps/web-runner/scan-worker.ts apps/web-runner/package.json /app/runner/
 COPY apps/web-runner/public /app/runner/public
+COPY apps/web-runner/evidence /app/runner/evidence
 COPY --from=build /repo/apps/web-runner/dist /app/runner/dist
 # StudyBuddy's config, which the runner's checks read (the scan itself was done at build time).
 COPY apps/sample-app/preflight.config.json /app/source/preflight.config.json

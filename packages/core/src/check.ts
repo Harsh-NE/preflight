@@ -28,7 +28,8 @@ export interface CheckOptions {
   /** Skip the static scan (routes must then be listed in the config). */
   noScan?: boolean;
   /** Ask Gemini to review what the static scan could not settle. */
-  ai?: { apiKey?: string; model?: string };
+  /** gemini (default): Gemini reviews what the static scan left open; local: the model in Ollama on this machine. */
+  ai?: { provider?: "gemini" | "local"; apiKey?: string; model?: string; host?: string };
   /** A scan made earlier (e.g. at build time): used instead of scanning again. */
   presetScan?: ScanResult;
   /** Attack only these paths (after discovery), e.g. the web runner's /api/chat. */
@@ -65,7 +66,13 @@ export async function runCheck(opts: CheckOptions): Promise<CheckReport> {
     const { scanProject } = await import("./discover/scan.ts");
     scan = scanProject(project);
     log(`scanned ${scan.filesScanned} files in ${(scan.durationMs / 1000).toFixed(1)} s: ${scan.routes.filter((r) => r.probeable).length} AI routes`);
-    if (opts.ai) {
+    if (opts.ai?.provider === "local") {
+      const { localReview } = await import("./slm/review.ts");
+      const t = await localReview(scan, project, { model: opts.ai.model ?? "", host: opts.ai.host, log, proposalsFile: path.join(project, ".preflight", "rules.proposed.json") });
+      if (t.errors.length) log(`local model: ${t.errors[0].error}`);
+      scan.findings.push(...t.added);
+      aiInfo = { model: `local ${t.model}`, added: t.added.length, discarded: t.dropped.map((d) => ({ findingId: d.route, reason: d.reason })), tokens: t.tokens };
+    } else if (opts.ai) {
       const { aiTriage, DEFAULT_AI_MODEL } = await import("./discover/ai-triage.ts");
       const t = await aiTriage(scan, { apiKey: opts.ai.apiKey, model: opts.ai.model, cacheFile: path.join(project, ".preflight", "ai-cache.json"), log });
       scan.findings.push(...t.added);
@@ -189,7 +196,8 @@ function attachFindings(report: RouteReport, scan: ScanResult) {
   const findings = scan.findings;
   report.findings = findings.filter((f) => f.route === report.path);
   const route = scan.routes.find((r) => r.path === report.path);
-  if (route?.wrapper && /withPreflight/.test(route.wrapper)) report.guard = { file: route.file, line: route.line, wrapper: route.wrapper };
+  if (route?.guardLine) report.guard = { file: route.file, line: route.guardLine, wrapper: "PREFLIGHT_LIMITS" };
+  else if (route?.wrapper && /withPreflight/.test(route.wrapper)) report.guard = { file: route.file, line: route.line, wrapper: route.wrapper };
   for (const p of report.probes) {
     if (p.outcome !== "fail") continue;
     const ids = PROBE_CAUSES[p.probe] ?? [];
@@ -201,7 +209,7 @@ function attachFindings(report: RouteReport, scan: ScanResult) {
       p.cause = {
         file: report.guard.file,
         line: report.guard.line,
-        message: `already wrapped with withPreflight(), but its limits let this through: ${p.probe === "spoof" ? "lower routeRpm in its arguments (it is what caps forged IPs), or count signed-in users with getUserId" : p.probe === "flood" ? "lower maxRpm in its arguments" : "lower maxInputChars in its arguments"}`,
+        message: `already guarded by Preflight (${report.guard.wrapper}), but its limits let this through: ${p.probe === "spoof" ? "lower routeRpm (it is what caps forged IPs), or key the limit on signed-in users" : p.probe === "flood" ? "lower maxRpm" : "lower maxInputChars"}`,
         source: "static",
       };
   }

@@ -33,19 +33,34 @@ const checkReport = {
   routes: [{ path: "/api/explain", stream: false, probes: [probe("/api/explain", "flood", "pass"), probe("/api/explain", "spoof", "fail", { accepted: 30, requestsSent: 30 })] }],
 } as unknown as CheckReport;
 
-test("plan: every proven problem gets a minimal edit, the leaked key stays manual", () => {
+test("plan (inline, the default): limits written into each route, no import, the leaked key stays manual", () => {
   const plan = planFixes(scanProject(SAMPLE), checkReport, config);
   const byFile = Object.fromEntries([...plan.files].map(([f, v]) => [f, v.after]));
   assert.deepEqual(Object.keys(byFile).sort(), ["app/api/chat/route.ts", "app/api/explain/route.ts", "app/api/summarize/route.ts"]);
+  assert.equal(plan.guard, null, "no shared guard file");
+  for (const f of Object.values(byFile)) {
+    assert.doesNotMatch(f, /withPreflight|preflight-guard/);
+    assert.match(f, /const PREFLIGHT_LIMITS = \{ maxRpm: 20, routeRpm: 40, maxInputChars: 4000, maxBodyChars: 128000 \};/);
+  }
+  assert.match(byFile["app/api/chat/route.ts"], /export async function POST\(req: Request\) \{\r?\n  \/\/ preflight: [^\r\n]*\r?\n  const preflightTooBigReason = preflightTooBig\(await req\.clone\(\)\.text\(\)\);/);
+  // explain keeps its own withTeamQuota wrapper; Preflight's checks run before it
+  assert.match(byFile["app/api/explain/route.ts"], /const preflightWrappedPOST = withTeamQuota\(explain\);\r?\nexport async function POST\(\.\.\.args: Parameters<typeof preflightWrappedPOST>\) \{\r?\n  const req = args\[0\];\r?\n  \/\/ preflight: forged IPs answered 30\/30/);
+  assert.match(byFile["app/api/explain/route.ts"], /return preflightWrappedPOST\(\.\.\.args\);/);
+  assert.match(byFile["app/api/chat/route.ts"], /...capped, max_completion_tokens: 4000 \/\* preflight:/);
+  assert.match(byFile["app/api/chat/route.ts"], /\{ \.\.\.requestOptions, signal: req\.signal \/\* preflight:/);
+  assert.match(byFile["app/api/summarize/route.ts"], /if \(\+\+preflightAttempts > 3\) return Response\.json/);
+  assert.deepEqual(plan.manual.map((m) => m.failureId), ["leaked-key"]);
+});
+
+test("plan (helper style): one shared guard file and withPreflight(), existing wrappers kept", () => {
+  const plan = planFixes(scanProject(SAMPLE), checkReport, config, { style: "helper" });
+  const byFile = Object.fromEntries([...plan.files].map(([f, v]) => [f, v.after]));
   assert.match(byFile["app/api/chat/route.ts"], /export const POST = withPreflight\(postHandler, \{ maxRpm: 20, routeRpm: 40, maxInputChars: 4000 \}\);/);
   assert.match(byFile["app/api/chat/route.ts"], /...capped, max_completion_tokens: 4000 \/\* preflight:/);
   assert.match(byFile["app/api/chat/route.ts"], /\{ \.\.\.requestOptions, signal: req\.signal \/\* preflight:/);
   assert.match(byFile["app/api/explain/route.ts"], /withPreflight\(withTeamQuota\(explain\), /);
-  assert.match(byFile["app/api/explain/route.ts"], /\/\/ preflight: forged IPs answered 30\/30/);
-  assert.match(byFile["app/api/summarize/route.ts"], /if \(\+\+preflightAttempts > 3\) return Response\.json/);
   assert.match(byFile["app/api/summarize/route.ts"], /maxRetries: 0 \/\* preflight:/);
   assert.equal(plan.guard?.file, "lib/preflight-guard.ts");
-  assert.deepEqual(plan.manual.map((m) => m.failureId), ["leaked-key"]);
 });
 
 test("plan: without live evidence a custom limiter is left alone", () => {
@@ -54,18 +69,22 @@ test("plan: without live evidence a custom limiter is left alone", () => {
   assert.ok(plan.skipped.some((s) => s.route === "/api/explain" && s.failureId === "rate-limit"));
 });
 
-test("patched code scans clean, and every keep/discard combination compiles", { timeout: 240_000 }, () => {
+for (const style of ["inline", "helper"] as const)
+test(`${style}: patched code scans clean, and every keep/discard combination compiles`, { timeout: 240_000 }, () => {
   const dir = sampleCopy();
   try {
     const before = typecheck(dir);
     assert.equal(before.ran, true, before.reason);
-    const plan = planFixes(scanProject(dir), checkReport, config);
-    fs.writeFileSync(path.join(dir, plan.guard!.file), plan.guard!.content);
+    const plan = planFixes(scanProject(dir), checkReport, config, { style });
+    if (plan.guard) fs.writeFileSync(path.join(dir, plan.guard.file), plan.guard.content);
     const files = [...plan.files];
 
     // all applied: the scanner now sees guards everywhere it complained
     for (const [f, v] of files) fs.writeFileSync(path.join(dir, f), v.after);
-    const after = scanProject(dir).findings.filter((f) => f.failureId !== "leaked-key" && f.source === "static");
+    const rescan = scanProject(dir);
+    // every route still reaches its paid call after the fix (an inline guard must not hide it)
+    for (const r of ["/api/chat", "/api/explain", "/api/summarize"]) assert.ok(rescan.routes.find((x) => x.path === r)?.sinks.length, `${r} lost its paid call`);
+    const after = rescan.findings.filter((f) => f.failureId !== "leaked-key" && f.source === "static");
     assert.deepEqual(after.filter((f) => f.severity !== "pass").map((f) => `${f.severity} ${f.failureId} ${f.file}:${f.line}`), []);
 
     // each subset of kept files (the guard file kept)
@@ -74,10 +93,13 @@ test("patched code scans clean, and every keep/discard combination compiles", { 
       const t = typecheck(dir);
       assert.deepEqual(newTsErrors(before.errors, t.errors), [], `combination ${mask.toString(2)} broke the build`);
     }
-    // the guard file discarded while a route still imports it: verify must notice
-    fs.rmSync(path.join(dir, plan.guard!.file));
-    const broken = typecheck(dir);
-    assert.ok(newTsErrors(before.errors, broken.errors).some((e) => e.code === "TS2307"));
+    // helper style: the guard file discarded while a route still imports it, and verify must notice
+    if (plan.guard) {
+      files.forEach(([f, v]) => fs.writeFileSync(path.join(dir, f), v.after));
+      fs.rmSync(path.join(dir, plan.guard.file));
+      const broken = typecheck(dir);
+      assert.ok(newTsErrors(before.errors, broken.errors).some((e) => e.code === "TS2307"));
+    }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

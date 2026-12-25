@@ -41,6 +41,8 @@ export interface DiscoveredRoute {
   wrapper?: string;
   /** Request body template inferred from how the handler reads JSON ({{input}} placeholder). */
   bodyTemplate?: string;
+  /** Line of `const PREFLIGHT_LIMITS` when `preflight fix` wrote its limits into this route. */
+  guardLine?: number;
   /** Facts that change how to read the findings (resumable streams, bring-your-own-key). */
   context?: string[];
   /** True when Preflight can attack it live (POST route handler that reaches a paid call). */

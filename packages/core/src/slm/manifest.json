@@ -1,0 +1,12 @@
+{
+  "format": "preflight-slm/1",
+  "spec_sha256": "c5c84624c293d2597f6470e86488763d67e90c422acaa02ce63801f36642576d",
+  "name": "preflight-reviewer",
+  "base_model": "unsloth/Qwen2.5-Coder-1.5B-Instruct",
+  "quantization": "Q4_K_M",
+  "hf_repo": "HarshNE/preflight-reviewer-1.5b-gguf",
+  "commit_sha": "45e1902a3f1a12ec5f00ad23c062e43ff427384d",
+  "filename": "preflight-reviewer-q4_k_m.gguf",
+  "sha256": "cbbd1f33085f8bdc930ba1349734e4731f3e9d8858de9fe3864f2e49b7739f21",
+  "download_url": "https://huggingface.co/HarshNE/preflight-reviewer-1.5b-gguf/resolve/45e1902a3f1a12ec5f00ad23c062e43ff427384d/preflight-reviewer-q4_k_m.gguf"
+}

@@ -1,0 +1,115 @@
+{
+  "spec_sha256": "c5c84624c293d2597f6470e86488763d67e90c422acaa02ce63801f36642576d",
+  "format": "preflight-slm/1",
+  "droppedCrossSplit": 0,
+  "droppedDuplicates": 0,
+  "problems": [],
+  "train": {
+    "rows": 2451,
+    "bases": [
+      "synthetic-delta",
+      "synthetic-ember",
+      "synthetic-acme",
+      "synthetic-bolt",
+      "synthetic-cobalt",
+      "fixture-real-world",
+      "studybuddy",
+      "fixture-helper-app"
+    ],
+    "negativeShare": 0.319,
+    "decoyShare": 0.15,
+    "trapShare": 0.769,
+    "handLabelled": 51,
+    "trimmedSlices": 0,
+    "claims": 4080,
+    "claimsByKind": {
+      "output_cap": 862,
+      "rate_limit": 677,
+      "input_check": 666,
+      "abort_signal": 672,
+      "retry_bound": 503,
+      "auth_gate": 700
+    },
+    "providers": {
+      "fetch": 172,
+      "ai-sdk": 539,
+      "gemini": 247,
+      "openai-chat": 858,
+      "anthropic": 394,
+      "openai-responses": 190,
+      "real": 51
+    },
+    "userChars": {
+      "mean": 1439,
+      "max": 5803
+    }
+  },
+  "val": {
+    "rows": 241,
+    "bases": [
+      "synthetic-yarrow",
+      "ai-chatbot"
+    ],
+    "negativeShare": 0.303,
+    "decoyShare": 0.112,
+    "trapShare": 0.788,
+    "handLabelled": 1,
+    "trimmedSlices": 1,
+    "claims": 426,
+    "claimsByKind": {
+      "output_cap": 95,
+      "rate_limit": 66,
+      "input_check": 72,
+      "abort_signal": 74,
+      "retry_bound": 52,
+      "auth_gate": 67
+    },
+    "providers": {
+      "openai-responses": 19,
+      "openai-chat": 84,
+      "fetch": 22,
+      "anthropic": 42,
+      "ai-sdk": 53,
+      "gemini": 20,
+      "real": 1
+    },
+    "userChars": {
+      "mean": 1526,
+      "max": 5904
+    }
+  },
+  "test": {
+    "rows": 371,
+    "bases": [
+      "synthetic-zephyr",
+      "chatbot-ui"
+    ],
+    "negativeShare": 0.286,
+    "decoyShare": 0.124,
+    "trapShare": 0.755,
+    "handLabelled": 11,
+    "trimmedSlices": 2,
+    "claims": 657,
+    "claimsByKind": {
+      "output_cap": 121,
+      "rate_limit": 113,
+      "input_check": 110,
+      "abort_signal": 109,
+      "retry_bound": 81,
+      "auth_gate": 123
+    },
+    "providers": {
+      "gemini": 37,
+      "openai-chat": 129,
+      "ai-sdk": 85,
+      "openai-responses": 28,
+      "anthropic": 48,
+      "fetch": 33,
+      "real": 11
+    },
+    "userChars": {
+      "mean": 1591,
+      "max": 6120
+    }
+  }
+}

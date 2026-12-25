@@ -59,6 +59,6 @@ fs.writeFileSync(
 );
 // StudyBuddy scanned once, here: the runner reuses it and never loads the scanner (saves ~180 MB)
 fs.writeFileSync(path.join(outDir, "scan.json"), JSON.stringify(core.scanProject(sample)));
-// the guard file, for the runner's own endpoints (it protects itself with the same code)
-if (plan.guard) fs.writeFileSync(path.join(outDir, "preflight-guard.ts"), plan.guard.content);
+// the runner protects its own endpoints with Preflight's guard (the helper style of the same limits)
+fs.writeFileSync(path.join(outDir, "preflight-guard.ts"), core.GUARD_FILE_TS);
 console.log(`fixed routes written: ${written.join(", ")}; ${plan.changes.length} changes; fixes.json in ${path.relative(process.cwd(), outDir) || "."}`);

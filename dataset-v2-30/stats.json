@@ -1,0 +1,92 @@
+{
+  "spec_sha256": "c5c84624c293d2597f6470e86488763d67e90c422acaa02ce63801f36642576d",
+  "format": "preflight-slm/1",
+  "study": "dataset-v2-30",
+  "heldOutRepos": 20,
+  "problems": [],
+  "train": {
+    "rows": 2571,
+    "droppedAsDuplicates": 0,
+    "real": 120,
+    "realRepos": 8,
+    "realMutations": 48,
+    "negativeShare": 0.336,
+    "decoyShare": 0.147,
+    "claims": 4129,
+    "claimsByKind": {
+      "output_cap": 923,
+      "rate_limit": 685,
+      "input_check": 664,
+      "abort_signal": 682,
+      "retry_bound": 487,
+      "auth_gate": 688
+    },
+    "bases": {
+      "fixture-real-world": 27,
+      "synthetic-delta": 480,
+      "synthetic-bolt": 480,
+      "synthetic-acme": 480,
+      "synthetic-ember": 480,
+      "synthetic-cobalt": 480,
+      "real": 120,
+      "studybuddy": 18,
+      "fixture-helper-app": 6
+    },
+    "userChars": {
+      "mean": 1629,
+      "max": 6096
+    }
+  },
+  "val": {
+    "rows": 245,
+    "droppedAsDuplicates": 0,
+    "real": 5,
+    "realRepos": 2,
+    "realMutations": 0,
+    "negativeShare": 0.286,
+    "decoyShare": 0.147,
+    "claims": 446,
+    "claimsByKind": {
+      "output_cap": 89,
+      "rate_limit": 75,
+      "input_check": 70,
+      "abort_signal": 71,
+      "retry_bound": 61,
+      "auth_gate": 80
+    },
+    "bases": {
+      "synthetic-yarrow": 240,
+      "real": 5
+    },
+    "userChars": {
+      "mean": 1576,
+      "max": 5806
+    }
+  },
+  "test": {
+    "rows": 409,
+    "droppedAsDuplicates": 0,
+    "real": 49,
+    "realRepos": 20,
+    "realMutations": 0,
+    "negativeShare": 0.311,
+    "decoyShare": 0.166,
+    "claims": 700,
+    "claimsByKind": {
+      "output_cap": 155,
+      "rate_limit": 108,
+      "input_check": 136,
+      "abort_signal": 103,
+      "retry_bound": 70,
+      "auth_gate": 128
+    },
+    "bases": {
+      "synthetic-zephyr": 360,
+      "real": 49
+    },
+    "userChars": {
+      "mean": 1919,
+      "max": 6239
+    }
+  }
+}

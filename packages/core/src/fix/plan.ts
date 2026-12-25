@@ -66,7 +66,14 @@ const PROBE_FOR: Record<string, ProbeResult["probe"][]> = {
 const AI_CALLEE = /\.chat\.completions\.create$|\.completions\.create$|\.responses\.create$|\.messages\.(create|stream)$|^(streamText|generateText|streamObject|generateObject|streamUI)$|(^|\.)generateContent(Stream)?$/;
 const n = (x: number) => x.toLocaleString("en-US");
 
-export function planFixes(scan: ScanResult, last: CheckReport | null, config: PreflightConfig): FixPlan {
+/**
+ * inline (default): the rate limit and input cap are written into each route file, readable and
+ * editable where they run. helper: one shared lib/preflight-guard.ts and a withPreflight() wrapper.
+ */
+export type FixStyle = "inline" | "helper";
+
+export function planFixes(scan: ScanResult, last: CheckReport | null, config: PreflightConfig, opts: { style?: FixStyle } = {}): FixPlan {
+  const style: FixStyle = opts.style ?? "inline";
   const root = scan.root;
   const limits = {
     maxRpm: config.guards.maxRpm,
@@ -151,8 +158,25 @@ export function planFixes(scan: ScanResult, last: CheckReport | null, config: Pr
     if (needRate || needInput) {
       if (route.kind !== "route") {
         plan.manual.push({ route: route.path, file: route.file, line: route.line, failureId: "rate-limit", message: "server action: call a rate limiter at the top of the action (wrapping is only automatic for route handlers)" });
-      } else if (route.wrapper && /withPreflight/.test(route.wrapper)) {
-        plan.skipped.push({ route: route.path, failureId: "rate-limit", reason: "already wrapped with withPreflight" });
+      } else if ((route.wrapper && /withPreflight/.test(route.wrapper)) || /\bpreflightTakeLimit\(/.test(sourceOf(route.file).getFullText())) {
+        plan.skipped.push({ route: route.path, failureId: "rate-limit", reason: "already guarded by Preflight (its limits may need tuning)" });
+      } else if (style === "inline") {
+        const sf = sourceOf(route.file);
+        const evidence = [...rateLive.failed, ...inputLive.failed].map(shortEvidence).join("; ") || [needRate && rate && shortStatic(rate), needInput && input && shortStatic(input)].filter(Boolean).join("; ");
+        const inl = inlineGuard(sf, route.methods.filter((m) => ["POST", "PUT", "PATCH"].includes(m)), limits, `preflight: ${evidence}`);
+        if (!inl.ok) {
+          plan.manual.push({ route: route.path, file: route.file, line: route.line, failureId: "rate-limit", message: `${inl.reason}: add a rate limit and an input-size check at the top of the handler` });
+        } else {
+          for (const e of inl.edits) addEdit(route.file, e);
+          change({
+            route: route.path,
+            file: route.file,
+            line: route.line,
+            failureId: needRate ? "rate-limit" : "input-cap",
+            title: `rate limit ${limits.maxRpm}/min per client and ${limits.routeRpm}/min for the route, newest message capped at ${n(limits.maxInputChars)} chars (written into the route)`,
+            evidence,
+          });
+        }
       } else {
         const sf = sourceOf(route.file);
         const wrapped = wrapExports(sf, route.methods.filter((m) => ["POST", "PUT", "PATCH"].includes(m)), limits, (comment) => comment);
@@ -280,6 +304,132 @@ export function planFixes(scan: ScanResult, last: CheckReport | null, config: Pr
 }
 
 // ---------- edit builders ----------
+
+/** The handler function behind an exported method, if Preflight can rewrite it. */
+function handlerFn(sf: SourceFile, method: string): Node | null {
+  const isFn = (n: Node | undefined) => Boolean(n && (Node.isFunctionDeclaration(n) || Node.isArrowFunction(n) || Node.isFunctionExpression(n)));
+  const byName = (name: string): Node | null => {
+    const f = sf.getFunction(name);
+    if (f) return f;
+    const init = sf.getVariableDeclaration(name)?.getInitializer();
+    return isFn(init) ? init! : null;
+  };
+  const fn = sf.getFunction(method);
+  if (fn?.isExported()) return fn;
+  const v = sf.getVariableDeclaration(method);
+  if (!v?.getVariableStatement()?.isExported()) return null;
+  let init: Node | undefined = v.getInitializer();
+  // through wrappers: withTeamQuota(explain) -> explain
+  while (init && Node.isCallExpression(init)) init = init.getArguments()[0];
+  if (!init) return null;
+  if (isFn(init)) return init;
+  if (Node.isIdentifier(init)) return byName(init.getText());
+  return null;
+}
+
+/** The inline fix: a check at the top of each handler, and small functions in the same file. */
+function inlineGuard(sf: SourceFile, methods: string[], limits: FixPlan["limits"], comment: string): { ok: true; edits: TextEdit[] } | { ok: false; reason: string } {
+  const edits: TextEdit[] = [];
+  const done = new Set<Node>();
+  const checks = (req: string, indent: string) =>
+    `\n${indent}// ${comment}` +
+    `\n${indent}const preflightTooBigReason = preflightTooBig(await ${req}.clone().text());` +
+    `\n${indent}if (preflightTooBigReason) return Response.json({ error: preflightTooBigReason }, { status: 413 });` +
+    `\n${indent}if (!preflightTakeLimit(${req})) return Response.json({ error: "Too many requests. Try again in a minute." }, { status: 429, headers: { "retry-after": "60" } });`;
+  for (const method of methods) {
+    // Exported through a wrapper (export const POST = withTeamQuota(explain)): run the checks BEFORE
+    // the wrapper, so requests it turns away still count against the route-wide limit.
+    const v = sf.getVariableDeclaration(method);
+    const init = v?.getInitializer();
+    if (v?.getVariableStatement()?.isExported() && init && Node.isCallExpression(init)) {
+      const stmt = v.getVariableStatement()!;
+      const ts = /\.tsx?$/.test(sf.getFilePath());
+      const name = freeName(sf, `preflightWrapped${method}`);
+      const indent = lineIndent(sf, stmt.getStart());
+      edits.push({
+        pos: stmt.getStart(),
+        end: stmt.getEnd(),
+        text:
+          `const ${name} = ${init.getText()};\n` +
+          `${indent}export async function ${method}(...args${ts ? `: Parameters<typeof ${name}>` : ""}) {\n` +
+          `${indent}  const req = args[0];` +
+          checks("req", indent + "  ") +
+          `\n${indent}  return ${name}(...args);\n${indent}}`,
+      });
+      continue;
+    }
+    const fn = handlerFn(sf, method);
+    if (!fn) return { ok: false, reason: `${method} is exported in a form Preflight does not rewrite` };
+    if (done.has(fn)) continue;
+    done.add(fn);
+    const f = fn as unknown as { getBody(): Node | undefined; getParameters(): { getName(): string }[]; isAsync(): boolean };
+    const body = f.getBody();
+    if (!body || !Node.isBlock(body)) return { ok: false, reason: `${method}'s handler has no block body` };
+    const req = f.getParameters()[0]?.getName();
+    if (!req) return { ok: false, reason: `${method}'s handler does not take the request` };
+    if (!f.isAsync()) {
+      const kw = Node.isFunctionDeclaration(fn) || Node.isFunctionExpression(fn) ? fn.getFirstChildByKind(SyntaxKind.FunctionKeyword) : null;
+      const at = kw ? kw.getStart() : fn.getStart();
+      edits.push({ pos: at, end: at, text: "async " });
+    }
+    const first = body.getStatements()[0];
+    const indent = first ? lineIndent(sf, first.getStart()) : lineIndent(sf, body.getStart()) + "  ";
+    const open = body.getStart() + 1;
+    edits.push({ pos: open, end: open, text: checks(req, indent) });
+  }
+  const isTs = /\.tsx?$/.test(sf.getFilePath());
+  const helper = inlineHelpers(limits, isTs);
+  const imports = sf.getImportDeclarations();
+  const at = imports.length ? imports[imports.length - 1].getEnd() : 0;
+  edits.push({ pos: at, end: at, text: (imports.length ? "\n\n" : "") + helper + (imports.length ? "" : "\n") });
+  return { ok: true, edits };
+}
+
+function inlineHelpers(l: FixPlan["limits"], ts: boolean): string {
+  const t = (s: string) => (ts ? s : "");
+  return [
+    `// ---- preflight: request limits (written by \`preflight fix\`; yours to read, tune and keep) ----`,
+    `// Counters live in this server's memory: right for one long-running server. On serverless hosts`,
+    `// each instance counts on its own, so use a shared store (e.g. Redis) there.`,
+    `const PREFLIGHT_LIMITS = { maxRpm: ${l.maxRpm}, routeRpm: ${l.routeRpm}, maxInputChars: ${l.maxInputChars}, maxBodyChars: ${l.maxInputChars * 32} };`,
+    `const preflightClients = new Map${t("<string, { start: number; count: number }>")}();`,
+    `const preflightRoute = { start: 0, count: 0 };`,
+    ``,
+    `/** Why the request is too big to send to an AI model (answered with 413), or null. In a chat only the`,
+    ` * newest message is capped; the history is bounded by the whole-body limit. */`,
+    `function preflightTooBig(body${t(": string")})${t(": string | null")} {`,
+    `  if (body.length > PREFLIGHT_LIMITS.maxBodyChars) return "Request too large";`,
+    `  let json${t(": any")};`,
+    `  try {`,
+    `    json = JSON.parse(body);`,
+    `  } catch {`,
+    `    return body.length > PREFLIGHT_LIMITS.maxInputChars ? "Message too long" : null;`,
+    `  }`,
+    `  const texts${t(": string[]")} = Array.isArray(json?.messages)`,
+    `    ? [JSON.stringify(json.messages.at(-1)?.content ?? "")]`,
+    `    : Object.values(json ?? {}).filter((v) => typeof v === "string")${t(" as string[]")};`,
+    `  return texts.some((text) => text.length > PREFLIGHT_LIMITS.maxInputChars) ? "Message too long" : null;`,
+    `}`,
+    ``,
+    `/** Counts one request; false when this client, or the route as a whole, is over its limit for the minute.`,
+    ` * Clients are told apart by X-Forwarded-For, which a client can forge unless your host overwrites it: the`,
+    ` * route-wide limit still caps forged IPs. If users sign in, key on their id instead. */`,
+    `function preflightTakeLimit(req${t(": Request")})${t(": boolean")} {`,
+    `  const now = Date.now();`,
+    `  const key = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";`,
+    `  if (preflightClients.size > 10_000) preflightClients.clear();`,
+    `  const client = preflightClients.get(key) ?? { start: now, count: 0 };`,
+    `  if (now - client.start >= 60_000) Object.assign(client, { start: now, count: 0 });`,
+    `  if (now - preflightRoute.start >= 60_000) Object.assign(preflightRoute, { start: now, count: 0 });`,
+    `  if (client.count >= PREFLIGHT_LIMITS.maxRpm || preflightRoute.count >= PREFLIGHT_LIMITS.routeRpm) return false;`,
+    `  client.count++;`,
+    `  preflightRoute.count++;`,
+    `  preflightClients.set(key, client);`,
+    `  return true;`,
+    `}`,
+    `// ---- end preflight ----`,
+  ].join("\n");
+}
 
 function groupChanges(plan: FixPlan, edits: Map<string, TextEdit[]>) {
   const parent = new Map(plan.changes.map((c) => [c.id, c.id]));

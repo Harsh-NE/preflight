@@ -1,6 +1,8 @@
 #!/usr/bin/env -S npx tsx
 // Preflight CLI: scan (discover), check (prove), fix (write guards for IDE review), verify, undo.
 import { Command, Option } from "commander";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { aiTriage, reviewJson, ConfigError, DEFAULT_AI_MODEL, loadConfig, renderFix, renderReport, renderScan, renderUndo, renderVerify, runCheck, runFix, runUndo, runVerify, SafetyError, saveLastCheck, scanExitCode, scanProject, startMockProxy, VERSION } from "@preflight/core";
 
@@ -32,8 +34,8 @@ program
   .option("--model <name>", "model used for dollar figures (gpt-6-luna, gpt-4o-mini, gpt-4o)")
   .option("--allow-remote", "allow more than 50 requests to a host that is not this machine")
   .option("--no-scan", "skip the static scan (routes must be listed in the config)")
-  .option("--ai", "ask Gemini to review code the static scan could not settle (needs GEMINI_API_KEY)")
-  .option("--ai-model <name>", "Gemini model for --ai", process.env.PREFLIGHT_AI_MODEL ?? DEFAULT_AI_MODEL)
+  .option("--ai [provider]", "review what the static scan could not settle: local (Ollama on this machine, see `preflight model pull`) or gemini (needs GEMINI_API_KEY)")
+  .option("--ai-model <name>", "model for --ai (default: the pulled preflight-reviewer for local, " + DEFAULT_AI_MODEL + " for gemini)")
   .addOption(new Option("--guards <list>", "hosted demo only: guards to switch on, e.g. abort-signal,retry-cap").hideHelp())
   .option("--json", "print the report as JSON on stdout")
   .option("--no-color", "plain text output")
@@ -65,7 +67,7 @@ program
         allowRemote: Boolean(o.allowRemote),
         headers: o.guards ? { "x-preflight-guards": o.guards } : undefined,
         noScan: o.scan === false,
-        ai: o.ai ? { apiKey: process.env.GEMINI_API_KEY, model: o.aiModel } : undefined,
+        ai: aiChoice(o),
         log: progress,
         appLog: o.verbose ? (l) => process.stderr.write(`  app | ${l}\n`) : undefined,
         override: (c) => {
@@ -108,15 +110,36 @@ program
   .command("scan")
   .description("Read the code (never run it) and list AI routes and cost risks with file and line")
   .argument("[dir]", "project folder", ".")
-  .option("--ai", "ask Gemini to review what the static scan could not settle (needs GEMINI_API_KEY)")
-  .option("--ai-model <name>", "Gemini model for --ai", process.env.PREFLIGHT_AI_MODEL ?? DEFAULT_AI_MODEL)
-  .option("--ai-dry-run", "show what --ai would send, without sending anything")
+  .option("--ai [provider]", "review what the static scan could not settle: local (Ollama on this machine) or gemini (needs GEMINI_API_KEY)")
+  .option("--ai-model <name>", "model for --ai (default: the pulled preflight-reviewer for local, " + DEFAULT_AI_MODEL + " for gemini)")
+  .option("--ai-dry-run", "gemini: show what --ai would send, without sending anything")
   .option("--json", "print the result as JSON")
   .option("--no-color", "plain text output")
   .action(async (dir: string, o) => {
     const result = scanProject(dir);
     let ai: Parameters<typeof renderScan>[1]["ai"];
-    if (o.ai || o.aiDryRun) {
+    let choice: ReturnType<typeof aiChoice>;
+    try {
+      choice = aiChoice(o);
+    } catch (e) {
+      return fail(e);
+    }
+    if (choice?.provider === "local") {
+      try {
+        const { localReview } = await import("@preflight/core/slm/review");
+        const t = await localReview(result, path.resolve(dir), {
+          model: choice.model!,
+          log: (m) => process.stderr.write(`· ${m}\n`),
+          proposalsFile: path.join(path.resolve(dir), ".preflight", "rules.proposed.json"),
+        });
+        if (t.errors.length) process.stderr.write(`preflight: local model: ${t.errors[0].error}\n`);
+        result.findings.push(...t.added);
+        ai = { model: `local ${t.model}`, added: t.added.length, discarded: t.dropped.map((d) => ({ findingId: d.route, reason: d.reason })), tokens: t.tokens };
+        if (t.proposals.length) process.stderr.write(`· ${t.proposals.length} proposed rule${t.proposals.length === 1 ? "" : "s"} written to .preflight/rules.proposed.json (review before adding)\n`);
+      } catch (e) {
+        return fail(e);
+      }
+    } else if (o.ai || o.aiDryRun) {
       if (!o.aiDryRun && !process.env.GEMINI_API_KEY) {
         process.stderr.write("preflight: --ai needs GEMINI_API_KEY in the environment (or use --ai-dry-run to see what would be sent).\n");
         process.exitCode = 2;
@@ -124,21 +147,89 @@ program
       }
       const t = await aiTriage(result, {
         apiKey: process.env.GEMINI_API_KEY,
-        model: o.aiModel,
+        model: o.aiModel ?? process.env.PREFLIGHT_AI_MODEL ?? DEFAULT_AI_MODEL,
         dryRun: Boolean(o.aiDryRun),
         cacheFile: path.join(path.resolve(dir), ".preflight", "ai-cache.json"),
         log: (m) => process.stderr.write(`· ${m}\n`),
       });
       result.findings.push(...t.added);
-      ai = { model: o.aiModel, added: t.added.length, discarded: t.discarded, tokens: t.tokens, dryRun: t.dryRun, sent: t.sent };
+      ai = { model: o.aiModel ?? process.env.PREFLIGHT_AI_MODEL ?? DEFAULT_AI_MODEL, added: t.added.length, discarded: t.discarded, tokens: t.tokens, dryRun: t.dryRun, sent: t.sent };
     }
     if (o.json) process.stdout.write(JSON.stringify({ ...result, ai }, null, 2) + "\n");
     else process.stdout.write(renderScan(result, { color: o.color && process.stdout.isTTY, ai }));
     process.exitCode = scanExitCode(result);
   });
 
+/** --ai, --ai gemini or --ai local, with the model to use. */
+function aiChoice(o: { ai?: boolean | string; aiModel?: string }): { provider: "gemini" | "local"; apiKey?: string; model?: string } | undefined {
+  if (!o.ai) return undefined;
+  const provider = o.ai === true || o.ai === "gemini" ? "gemini" : o.ai === "local" ? "local" : null;
+  if (!provider) throw new ConfigError(`--ai must be local or gemini, not "${o.ai}"`);
+  if (provider === "gemini") return { provider, apiKey: process.env.GEMINI_API_KEY, model: o.aiModel ?? process.env.PREFLIGHT_AI_MODEL ?? DEFAULT_AI_MODEL };
+  const model = o.aiModel ?? installedLocalModel();
+  if (!model) throw new ConfigError("--ai local needs the model: run `preflight model pull` first (or pass --ai-model <ollama tag>)");
+  return { provider, model };
+}
+
+const model = program.command("model").description("The local review model (runs in Ollama on this machine; never sends code anywhere)");
+
+model
+  .command("pull")
+  .description("Download the pinned model from Hugging Face, verify its SHA-256, and add it to Ollama")
+  .option("--manifest <file>", "a model manifest (default: the one this Preflight was evaluated with)")
+  .option("--from-file <gguf>", "use a .gguf you already downloaded (it must match the manifest's SHA-256)")
+  .action(async (o) => {
+    try {
+      const { loadManifest, modelPull, DEFAULT_MANIFEST } = await import("@preflight/core/slm/model");
+      const m = loadManifest(o.manifest ?? DEFAULT_MANIFEST);
+      const r = await modelPull(m, { fromFile: o.fromFile, log: (s) => process.stderr.write(`· ${s}\n`) });
+      process.stdout.write(`${r.tag}\nnext: preflight scan --ai local   (or: preflight check --ai local)\n`);
+    } catch (e) {
+      fail(e);
+    }
+  });
+
+model
+  .command("eval")
+  .description("Score a model on dataset rows (pointer precision and recall, negatives, decoys), checked like --ai local")
+  .requiredOption("--data <jsonl>", "dataset rows, e.g. dataset/test.jsonl")
+  .option("--model <tag>", "Ollama tag (default: the pulled preflight-reviewer); repeat to compare, e.g. a base model", (v: string, acc: string[]) => [...acc, v], [] as string[])
+  .option("--base <name>", "only rows from this base (repeatable)", (v: string, acc: string[]) => [...acc, v], [] as string[])
+  .option("--limit <n>", "only the first n rows", int)
+  .option("--timeout <seconds>", "time limit per answer (default 600, or PREFLIGHT_OLLAMA_TIMEOUT)", int)
+  .option("--out <file>", "write the full report (with every prediction) as JSON")
+  .action(async (o) => {
+    try {
+      const { runEval, evalTable } = await import("@preflight/core/slm/eval");
+      const models: string[] = o.model.length ? o.model : [installedLocalModel() ?? ""];
+      if (!models[0]) throw new ConfigError("no model: run `preflight model pull` first, or pass --model <ollama tag>");
+      const reports = [];
+      for (const m of models) {
+        process.stderr.write(`· ${m} on ${o.data} …\n`);
+        reports.push(await runEval(o.data, { model: m, limit: o.limit, bases: o.base, timeoutMs: o.timeout ? o.timeout * 1000 : undefined, log: (s) => process.stderr.write(`· ${s}\n`) }));
+      }
+      process.stdout.write(evalTable(reports));
+      if (o.out) {
+        fs.writeFileSync(o.out, JSON.stringify(reports.length === 1 ? reports[0] : reports, null, 2) + "\n");
+        process.stderr.write(`· full report: ${o.out}\n`);
+      }
+    } catch (e) {
+      fail(e);
+    }
+  });
+
+function installedLocalModel(): string | null {
+  try {
+    const dir = process.env.PREFLIGHT_HOME ? path.join(process.env.PREFLIGHT_HOME, "models") : path.join(os.homedir(), ".preflight", "models");
+    return (JSON.parse(fs.readFileSync(path.join(dir, "installed.json"), "utf8")) as { tag?: string }).tag ?? null;
+  } catch {
+    return null;
+  }
+}
+
 const fail = (e: unknown) => {
-  if (e instanceof SafetyError || e instanceof ConfigError) process.stderr.write(`preflight: ${(e as Error).message}\n`);
+  const known = e instanceof SafetyError || e instanceof ConfigError || ["ManifestError", "OllamaError"].includes((e as Error)?.constructor?.name);
+  if (known) process.stderr.write(`preflight: ${(e as Error).message}\n`);
   else process.stderr.write(`preflight: unexpected error: ${(e as Error).stack ?? e}\n`);
   process.exitCode = 2;
 };
@@ -149,6 +240,7 @@ program
   .option("--project <dir>", "project folder", ".")
   .option("--config <file>", "config file (default <project>/preflight.config.json)")
   .option("--dry-run", "print the diff and write nothing")
+  .option("--style <style>", "inline: write the rate limit and input cap into each route (default); helper: one shared lib/preflight-guard.ts and withPreflight()", "inline")
   .option("--force", "write even with uncommitted changes in those files, or without git")
   .option("--no-typecheck", "skip the before/after type check")
   .option("--json", "print the plan as JSON")
@@ -157,14 +249,32 @@ program
   .action(async (o) => {
     try {
       if (o.planJson) {
-        const r = await runFix({ project: o.project, configFile: o.config, dryRun: true });
+        const r = await runFix({ project: o.project, configFile: o.config, style: o.style === "helper" ? "helper" : "inline", dryRun: true });
         process.stdout.write(JSON.stringify(reviewJson(r.plan, r.usedCheck)) + "\n");
         return;
       }
-      const r = await runFix({ project: o.project, configFile: o.config, dryRun: Boolean(o.dryRun), force: Boolean(o.force), noTypecheck: o.typecheck === false, log: (m) => process.stderr.write(`\x1b[2m· ${m}\x1b[0m\n`) });
+      if (o.style !== "inline" && o.style !== "helper") throw new ConfigError(`--style must be inline or helper, not "${o.style}"`);
+      const r = await runFix({ project: o.project, configFile: o.config, style: o.style, dryRun: Boolean(o.dryRun), force: Boolean(o.force), noTypecheck: o.typecheck === false, log: (m) => process.stderr.write(`\x1b[2m· ${m}\x1b[0m\n`) });
       if (o.json) process.stdout.write(JSON.stringify({ ...r, plan: { ...r.plan, files: [...r.plan.files.keys()] } }, null, 2) + "\n");
       else process.stdout.write(renderFix(r, { color: o.color && process.stdout.isTTY, dryRun: Boolean(o.dryRun), project: o.project }));
       process.exitCode = r.blocked ? 2 : 0;
+    } catch (e) {
+      fail(e);
+    }
+  });
+
+program
+  .command("slices")
+  .description("Show what the local model reads for each route: the handler, its helpers and wrappers, numbered as in the files")
+  .option("--project <dir>", "project folder", ".")
+  .option("--route <path>", "only this route")
+  .option("--json", "print the slices as JSON")
+  .action(async (o) => {
+    try {
+      const { sliceProject } = await import("@preflight/core/slm/slice");
+      const { slices } = sliceProject(o.project, o.route ? { routes: [o.route] } : {});
+      if (o.json) process.stdout.write(JSON.stringify(slices, null, 2) + "\n");
+      else for (const s of slices) process.stdout.write(`${s.user}\n${s.trimmed ? "(trimmed to fit)\n" : ""}\n`);
     } catch (e) {
       fail(e);
     }

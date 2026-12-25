@@ -95,6 +95,67 @@ pnpm preflight check --project apps/sample-app --cmd "pnpm dev" --ai
 Model: `gemini-3.6-flash` by default; change it with `--ai-model` or `PREFLIGHT_AI_MODEL`.
 Answers are cached in `<project>/.preflight/ai-cache.json` (ignored by git).
 
+### Optional: local review model (`--ai local`, runs on your machine)
+
+A 1.5B model fine-tuned for Preflight reads each AI route's slice (the handler, its wrappers and helpers,
+numbered as in your files) and points at the lines that enforce a protection. It runs in Ollama on this
+machine; Preflight refuses any Ollama address that is not 127.0.0.1, ::1 or localhost, so your code
+never leaves it.
+
+```bash
+# once: install Ollama (https://ollama.com), then
+pnpm preflight model pull                     # downloads the pinned GGUF, checks SHA-256, ollama create
+pnpm preflight scan apps/sample-app --ai local
+pnpm preflight check --ai local               # same, inside a full check
+pnpm preflight slices --project apps/sample-app   # exactly what the model reads
+```
+
+`model pull` reads `packages/core/src/slm/manifest.json`. The download address must be the Hugging Face
+`resolve/<40-char commit>` address, the file must match its SHA-256 before Ollama sees it, and the model
+must have been trained on this Preflight's prompt spec (`spec_sha256`). The Modelfile is written from
+`dataset/spec.json`. Already downloaded it (e.g. from Drive)? `pnpm preflight model pull --from-file
+preflight-reviewer-q4_k_m.gguf`; the hash is still checked.
+
+Every claim the model makes is checked before you see it:
+
+1. Its file and line are in the slice.
+2. Its quote is on that line, and the line is not a comment.
+3. The code there is that kind of protection: a cap or signal property inside the paid call (not in some
+   other fetch, not under a condition), an `if` that throws or returns a response, a bounded loop or
+   `maxRetries`, a schema `.max()`.
+4. For numbers, the claimed value is on that line (or in a constant or default the line names); if the
+   line has no number, it must be written elsewhere in the slice.
+
+What survives is a **REVIEW** pointer next to the static finding it explains. It never becomes a PASS:
+the live attacks decide. When checked pointers keep going through the same helper the scanner does not
+know (say `allowRequest(` in 2+ routes), Preflight writes a proposed rule to
+`.preflight/rules.proposed.json` for you to review; nothing is applied.
+
+Measure it yourself (base and fine-tuned through the same Ollama request, schema-constrained):
+
+```bash
+ollama pull qwen2.5-coder:1.5b-instruct-q4_K_M
+pnpm preflight model eval --data dataset/test.jsonl \
+  --model qwen2.5-coder:1.5b-instruct-q4_K_M --model preflight-reviewer:cbbd1f33085f --out eval.json
+```
+
+Held-out test set (371 rows; train and test share no base; scored from the Colab run, replayed through
+this checker with identical results):
+
+| model | slice set | rows | pointer precision | pointer recall | negatives clean | decoys exact | false PASS |
+|---|---|---|---|---|---|---|---|
+| fine-tuned | synthetic-zephyr | 360 | 100.0% | 97.7% | 100.0% | 97.8% | 0 |
+| fine-tuned | chatbot-ui (real) | 11 | n/a (0 kept) | 0.0% (0/9) | 100.0% | n/a | 0 |
+
+On chatbot-ui the model missed the sign-in check that lives inside a helper (`getServerProfile()`
+throws): the training data only had such checks in the handler or a wrapper. Three times it found the
+right line but named the route file; the checker dropped all three. Wrong answers cost recall, not
+correctness.
+
+Limits: the checker reads structure, not intent. A validation that throws (`if (!customModel) throw`)
+can pass as a sign-in check (0.6% of the trap lines we tried). Checks are judged within the slice: a
+limit read from a table the slice does not show is not counted, by design.
+
 ### How the scanner decides: PASS only with proof
 
 Every check ends in one of three states. **PASS** means proven safe: a fixed number for `max_tokens` (or a
@@ -167,13 +228,16 @@ For any project: `pnpm preflight fix --project <dir>`, then `pnpm preflight veri
 
 What `fix` does:
 
-- Writes one file, `lib/preflight-guard.ts`: about 100 hand-written lines, no dependencies, yours to keep.
-  `withPreflight(handler, limits)` answers 413 for an oversized request before anything is counted, 429 when one
-  client goes over `maxRpm` (default 20/min), and 429 when the route as a whole goes over `routeRpm` (default 2 x
-  maxRpm). The route budget is what stops bots that forge X-Forwarded-For.
-- Wraps each exposed handler: `export async function POST` becomes `async function postHandler` plus
-  `export const POST = withPreflight(postHandler, {...})`. An existing wrapper is kept:
-  `withPreflight(withTeamQuota(explain), {...})`.
+- Writes the fix straight into each exposed route, in plain code you can read and edit (the default, `--style
+  inline`). At the top of the handler: 413 for an oversized request before anything is counted, 429 when one client
+  goes over `maxRpm` (default 20/min), 429 when the route as a whole goes over `routeRpm` (default 2 x maxRpm). The
+  route budget is what stops bots that forge X-Forwarded-For. The numbers sit in one `const PREFLIGHT_LIMITS` near
+  the imports, with the two small helper functions under it, about 35 lines per route and no import.
+  A route exported through a wrapper (`export const POST = withTeamQuota(explain)`) keeps the wrapper; the checks run
+  before it, so requests the wrapper turns away still count against the route limit.
+- `--style helper` does the same with one shared file instead: `lib/preflight-guard.ts` and
+  `export const POST = withPreflight(postHandler, {...})` (existing wrappers kept:
+  `withPreflight(withTeamQuota(explain), {...})`). Shorter routes, but the logic is out of sight.
 - Adds `max_tokens` (or `maxOutputTokens` for the Vercel AI SDK) after any spread so it always applies, passes
   `req.signal` to streaming calls, and puts a ceiling on retry loops (and turns off the SDK's own retries inside them).
 - Puts a `// preflight:` comment on every change, naming what the attack showed (e.g. `bot flood answered 30/30`).
@@ -183,9 +247,10 @@ What `fix` does:
 Safety rails: `fix` refuses to write over files with uncommitted changes (they would mix with its changes in the
 review) unless you pass `--force`; it backs up the originals in `.preflight/last-run/`; it type-checks before and
 after and puts back any file its patch would break. `--dry-run` prints the diff and writes nothing. A custom
-limiter it cannot read (like `withTeamQuota`) is only wrapped when a live probe proved it can be bypassed.
+limiter it cannot read (like `withTeamQuota`) is only guarded when a live probe proved it can be bypassed.
 
-`verify` catches what a partial review can break, for example a discarded guard file whose import was kept. Its exit
+`verify` catches what a partial review can break, for example (helper style) a discarded guard file whose import was
+kept. Its exit
 code follows `check`: on StudyBuddy it stays 1 after the fix because of the leaked `NEXT_PUBLIC_` key, which only a
 person can deal with. Delete that line in `lib/client-config.ts` and verify exits 0.
 
@@ -210,14 +275,19 @@ code --install-extension packages/vscode/preflight-vscode.vsix
 Use it:
 
 1. `pnpm check` in a terminal, so the fixes come with live evidence.
-2. Click the Preflight shield in the activity bar, then **Fix with review**.
-3. Each proposed change appears in your code in green; any line it replaces is shown struck through beside it.
-   Above each change: **Accept · Decline · Edit · Compare** and the evidence (`fixes: bot flood answered 30/30`).
-   - **Edit**: select the green block and type in it, e.g. change `maxRpm: 20` to `50`. Accept keeps your version.
-   - **Decline**: puts the original back exactly, leaving your other changes alone.
-   - **Compare**: opens the file against its original side by side.
-4. A file is saved when every change in it is decided. `lib/preflight-guard.ts` is kept if any route that uses it was
-   accepted and removed if all of them were declined. Ctrl+Z works as usual.
+2. Click the Preflight shield in the activity bar, then **Fix with review**. The changes open in the **Source Control**
+   view under *Preflight*, next to Git, like a change list: **To review**, **Accepted**, **Declined** and **Fix
+   yourself**, with the number left to review on the badge.
+3. Each entry has **✓** (keep) and **✗** (put the original back) beside it; select several to decide them together,
+   or use ✓✓ / ✗✗ in the view's title bar. Clicking an entry jumps to the change in your code, which is coloured:
+   - **green**: Preflight's proposal, untouched. Any line it replaces is shown struck through beside it.
+   - **yellow**: a proposal you edited (e.g. `maxRpm: 20` changed to `50`). ✓ keeps your version.
+   - **red**: a line only you can fix, such as the leaked `NEXT_PUBLIC_` key. Preflight never edits it.
+   The same Accept · Decline · Edit · Compare links sit above each change in the editor, with the evidence
+   (`fixes: bot flood answered 30/30`).
+4. A file is saved when every change in it is decided. With `--style helper` (setting `preflight.fixStyle`),
+   `lib/preflight-guard.ts` is kept if any route that uses it was accepted and removed if all of them were declined.
+   Ctrl+Z works as usual.
 5. When the last change is decided, **Re-run attacks** runs `preflight verify` in a terminal: the same attacks,
    before and after.
 
@@ -263,7 +333,7 @@ How it is built (one container, 512 MB):
 - **At run time** `apps/web-runner/server.ts` (plain Node, no framework) serves `/run`, runs one attack at a time in
   order (each visitor sees their place in line; a closed tab leaves the line), streams progress, and passes every other
   request, hang-ups included, to StudyBuddy. The mock AI provider runs inside the same process. The runner's own
-  endpoints are protected by the same `withPreflight` guard that `fix` writes.
+  endpoints are protected by the same limits `fix` writes (its helper style, `withPreflight`).
 - **Memory**, measured in a local simulation: about 290 MB idle and **364 MB at the peak of a run**, for the runner,
   mock and StudyBuddy together. StudyBuddy was scanned at build time, so the runner never loads the TypeScript compiler.
 - **Repo scan:** scanning an arbitrary repo loads the TypeScript compiler (about 230 MB) and would push the container

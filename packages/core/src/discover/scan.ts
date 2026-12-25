@@ -34,10 +34,7 @@ export function scanProject(rootDir: string): ScanResult {
   const files = listSourceFiles(root);
   if (files.length >= MAX_FILES) skipped.push({ file: "(project)", reason: `stopped at ${MAX_FILES} files; scan a subfolder for full coverage` });
 
-  const tsconfig = path.join(root, "tsconfig.json");
-  const project = fs.existsSync(tsconfig)
-    ? new Project({ tsConfigFilePath: tsconfig, skipAddingFilesFromTsConfig: true, skipFileDependencyResolution: true, skipLoadingLibFiles: true })
-    : new Project({ compilerOptions: { allowJs: true, jsx: ts.JsxEmit.Preserve }, skipLoadingLibFiles: true });
+  const project = openProject(root);
 
   const good: SourceFile[] = [];
   for (const f of files) {
@@ -182,6 +179,10 @@ export function scanProject(rootDir: string): ScanResult {
       wrapper,
       bodyTemplate,
       ...(context.size ? { context: [...context] } : {}),
+      ...(() => {
+        const i = sf.getFullText().indexOf("const PREFLIGHT_LIMITS");
+        return i >= 0 ? { guardLine: sf.getLineAndColumnAtPos(i).line } : {};
+      })(),
       probeable: Boolean(m) && handlers.some((h) => ["POST", "PUT", "PATCH"].includes(h.method)) && allSinks.some((s) => s.kind === "ai"),
     });
   }
@@ -194,11 +195,19 @@ export function scanProject(rootDir: string): ScanResult {
 
 type Sink = SinkRef & { node: CallExpression; rule?: ProviderRule };
 
-function rel(root: string, f: string) {
+/** A ts-morph project for the folder, set up the way the scanner reads it (no files added yet). */
+export function openProject(root: string): Project {
+  const tsconfig = path.join(root, "tsconfig.json");
+  return fs.existsSync(tsconfig)
+    ? new Project({ tsConfigFilePath: tsconfig, skipAddingFilesFromTsConfig: true, skipFileDependencyResolution: true, skipLoadingLibFiles: true })
+    : new Project({ compilerOptions: { allowJs: true, jsx: ts.JsxEmit.Preserve }, skipLoadingLibFiles: true });
+}
+
+export function rel(root: string, f: string) {
   return posix(path.relative(root, f));
 }
 
-function listSourceFiles(root: string): string[] {
+export function listSourceFiles(root: string): string[] {
   const out: string[] = [];
   const visit = (dir: string) => {
     if (out.length >= MAX_FILES) return;
@@ -225,7 +234,7 @@ function isUseServer(sf: SourceFile) {
   return Boolean(first && Node.isExpressionStatement(first) && /^['"]use server['"]$/.test(first.getExpression().getText()));
 }
 
-function exportedHandler(sf: SourceFile, method: string): { node: Node; line: number; wrapper?: string; wrapperNode?: Node } | null {
+export function exportedHandler(sf: SourceFile, method: string): { node: Node; line: number; wrapper?: string; wrapperNode?: Node } | null {
   const fn = sf.getFunction(method);
   if (fn?.isExported()) return { node: fn, line: fn.getStartLineNumber() };
   const v = sf.getVariableDeclaration(method);
@@ -266,7 +275,7 @@ class MultiText {
 }
 
 /** Resolves an identifier or property access to a function declared in the project (not node_modules). */
-function functionBodyOf(expr: Node): Node | undefined {
+export function functionBodyOf(expr: Node): Node | undefined {
   let sym = expr.getSymbol();
   if (!sym) return undefined;
   if (sym.isAlias()) sym = sym.getAliasedSymbol() ?? sym;
@@ -277,6 +286,11 @@ function functionBodyOf(expr: Node): Node | undefined {
     if (Node.isVariableDeclaration(d)) {
       const init = d.getInitializer();
       if (init && (Node.isArrowFunction(init) || Node.isFunctionExpression(init))) return init;
+      // const wrapped = withX(withY(handler)): follow the wrappers' first arguments to the handler
+      let call: Node | undefined = init;
+      for (let i = 0; i < 4 && call && Node.isCallExpression(call); i++) call = call.getArguments()[0];
+      if (call && call !== init && (Node.isIdentifier(call) || Node.isArrowFunction(call) || Node.isFunctionExpression(call)))
+        return Node.isIdentifier(call) ? functionBodyOf(call) : call;
     }
   }
   return undefined;

@@ -153,7 +153,7 @@ export function renderReport(r: CheckReport, opts: { color: boolean }): string {
     r.exitCode === 1
       ? s.fail > 0
         ? wrappedOnly(r)
-          ? `The failing routes are already wrapped with withPreflight(): adjust the numbers in its arguments at ${[...new Set(r.routes.filter((x) => x.guard && x.probes.some((p) => p.outcome === "fail")).map((x) => `${x.guard!.file}:${x.guard!.line}`))].join(", ")}, then run check again.`
+          ? `The failing routes are already guarded by Preflight: adjust its limits (PREFLIGHT_LIMITS, or withPreflight's arguments) at ${[...new Set(r.routes.filter((x) => x.guard && x.probes.some((p) => p.outcome === "fail")).map((x) => `${x.guard!.file}:${x.guard!.line}`))].join(", ")}, then run check again.`
           : "Run `preflight fix` to write the guards, review them in your IDE's Source Control view, then run `preflight verify`."
         : "Every probe passed; the critical finding in code needs a manual fix (see DISCOVER)."
       : r.exitCode === 0

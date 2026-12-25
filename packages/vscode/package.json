@@ -1,17 +1,28 @@
 {
   "name": "preflight-vscode",
   "displayName": "Preflight: fix with review",
-  "description": "Review Preflight's cost-safety fixes inline, Copilot-style: each change backed by a live attack. Accept, decline or edit each one.",
+  "description": "Review Preflight's cost-safety fixes like a Git change list: each change backed by a live attack, with \u2713 / \u2717 in Source Control and inline. Edit any change before you accept it.",
   "version": "0.1.0",
   "publisher": "preflight-genhacks",
   "private": true,
   "license": "MIT",
   "type": "commonjs",
-  "engines": { "vscode": "^1.90.0" },
-  "categories": ["Linters", "Other"],
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Linters",
+    "Other"
+  ],
   "main": "./out/extension.js",
-  "activationEvents": ["onView:preflight.changes"],
-  "repository": { "type": "git", "url": "https://github.com/preflight/preflight" },
+  "activationEvents": [
+    "onView:preflight.changes",
+    "onCommand:preflight.review"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/preflight/preflight"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
@@ -20,19 +31,62 @@
   },
   "contributes": {
     "commands": [
-      { "command": "preflight.review", "title": "Preflight: Fix with review", "icon": "$(shield)" },
-      { "command": "preflight.acceptAll", "title": "Preflight: Accept all changes", "icon": "$(check-all)" },
-      { "command": "preflight.declineAll", "title": "Preflight: Decline all changes", "icon": "$(close-all)" },
-      { "command": "preflight.verify", "title": "Preflight: Re-run the attacks (verify)", "icon": "$(debug-rerun)" },
-      { "command": "preflight.accept", "title": "Accept", "icon": "$(check)" },
-      { "command": "preflight.decline", "title": "Decline", "icon": "$(close)" },
-      { "command": "preflight.compare", "title": "Compare with original", "icon": "$(diff)" }
+      {
+        "command": "preflight.review",
+        "title": "Preflight: Fix with review",
+        "icon": "$(shield)"
+      },
+      {
+        "command": "preflight.acceptAll",
+        "title": "Preflight: Accept all changes",
+        "icon": "$(check-all)"
+      },
+      {
+        "command": "preflight.declineAll",
+        "title": "Preflight: Decline all changes",
+        "icon": "$(close-all)"
+      },
+      {
+        "command": "preflight.verify",
+        "title": "Preflight: Re-run the attacks (verify)",
+        "icon": "$(debug-rerun)"
+      },
+      {
+        "command": "preflight.accept",
+        "title": "Accept",
+        "icon": "$(check)"
+      },
+      {
+        "command": "preflight.decline",
+        "title": "Decline",
+        "icon": "$(close)"
+      },
+      {
+        "command": "preflight.compare",
+        "title": "Compare with original",
+        "icon": "$(diff)"
+      },
+      {
+        "command": "preflight.openManual",
+        "title": "Open"
+      }
     ],
     "viewsContainers": {
-      "activitybar": [{ "id": "preflight", "title": "Preflight", "icon": "media/preflight.svg" }]
+      "activitybar": [
+        {
+          "id": "preflight",
+          "title": "Preflight",
+          "icon": "media/preflight.svg"
+        }
+      ]
     },
     "views": {
-      "preflight": [{ "id": "preflight.changes", "name": "Fix with review" }]
+      "preflight": [
+        {
+          "id": "preflight.changes",
+          "name": "Fix with review"
+        }
+      ]
     },
     "viewsWelcome": [
       {
@@ -42,29 +96,181 @@
     ],
     "menus": {
       "view/title": [
-        { "command": "preflight.review", "when": "view == preflight.changes", "group": "navigation@1" },
-        { "command": "preflight.acceptAll", "when": "view == preflight.changes && preflight.reviewing", "group": "navigation@2" },
-        { "command": "preflight.declineAll", "when": "view == preflight.changes && preflight.reviewing", "group": "navigation@3" },
-        { "command": "preflight.verify", "when": "view == preflight.changes", "group": "navigation@4" }
+        {
+          "command": "preflight.review",
+          "when": "view == preflight.changes",
+          "group": "navigation@1"
+        },
+        {
+          "command": "preflight.acceptAll",
+          "when": "view == preflight.changes && preflight.reviewing",
+          "group": "navigation@2"
+        },
+        {
+          "command": "preflight.declineAll",
+          "when": "view == preflight.changes && preflight.reviewing",
+          "group": "navigation@3"
+        },
+        {
+          "command": "preflight.verify",
+          "when": "view == preflight.changes",
+          "group": "navigation@4"
+        }
       ],
       "view/item/context": [
-        { "command": "preflight.accept", "when": "view == preflight.changes && viewItem == pendingChange", "group": "inline@1" },
-        { "command": "preflight.decline", "when": "view == preflight.changes && viewItem == pendingChange", "group": "inline@2" },
-        { "command": "preflight.compare", "when": "view == preflight.changes && viewItem =~ /Change$/", "group": "inline@3" }
+        {
+          "command": "preflight.accept",
+          "when": "view == preflight.changes && viewItem == pendingChange",
+          "group": "inline@1"
+        },
+        {
+          "command": "preflight.decline",
+          "when": "view == preflight.changes && viewItem == pendingChange",
+          "group": "inline@2"
+        },
+        {
+          "command": "preflight.compare",
+          "when": "view == preflight.changes && viewItem =~ /Change$/",
+          "group": "inline@3"
+        }
       ],
       "commandPalette": [
-        { "command": "preflight.accept", "when": "false" },
-        { "command": "preflight.decline", "when": "false" },
-        { "command": "preflight.compare", "when": "false" }
+        {
+          "command": "preflight.accept",
+          "when": "false"
+        },
+        {
+          "command": "preflight.decline",
+          "when": "false"
+        },
+        {
+          "command": "preflight.compare",
+          "when": "false"
+        },
+        {
+          "command": "preflight.openManual",
+          "when": "false"
+        }
+      ],
+      "scm/title": [
+        {
+          "command": "preflight.acceptAll",
+          "when": "scmProvider == preflight && preflight.reviewing",
+          "group": "navigation@1"
+        },
+        {
+          "command": "preflight.declineAll",
+          "when": "scmProvider == preflight && preflight.reviewing",
+          "group": "navigation@2"
+        },
+        {
+          "command": "preflight.verify",
+          "when": "scmProvider == preflight",
+          "group": "navigation@3"
+        },
+        {
+          "command": "preflight.review",
+          "when": "scmProvider == preflight",
+          "group": "navigation@4"
+        }
+      ],
+      "scm/resourceState/context": [
+        {
+          "command": "preflight.accept",
+          "when": "scmProvider == preflight && scmResourceGroup == review",
+          "group": "inline@1"
+        },
+        {
+          "command": "preflight.decline",
+          "when": "scmProvider == preflight && scmResourceGroup == review",
+          "group": "inline@2"
+        },
+        {
+          "command": "preflight.compare",
+          "when": "scmProvider == preflight && scmResourceGroup != manual",
+          "group": "inline@3"
+        },
+        {
+          "command": "preflight.accept",
+          "when": "scmProvider == preflight && scmResourceGroup == review",
+          "group": "1_decide@1"
+        },
+        {
+          "command": "preflight.decline",
+          "when": "scmProvider == preflight && scmResourceGroup == review",
+          "group": "1_decide@2"
+        }
+      ],
+      "scm/resourceGroup/context": [
+        {
+          "command": "preflight.acceptAll",
+          "when": "scmProvider == preflight && scmResourceGroup == review",
+          "group": "inline@1"
+        },
+        {
+          "command": "preflight.declineAll",
+          "when": "scmProvider == preflight && scmResourceGroup == review",
+          "group": "inline@2"
+        }
       ]
     },
     "configuration": {
       "title": "Preflight",
       "properties": {
-        "preflight.project": { "type": "string", "default": "", "description": "Project folder to fix, relative to the workspace (default: the folder holding preflight.config.json)." },
-        "preflight.cliCommand": { "type": "string", "default": "", "description": "Command that runs the Preflight CLI (default: `pnpm -s preflight` when the workspace has that script, else `npx preflight`)." }
+        "preflight.project": {
+          "type": "string",
+          "default": "",
+          "description": "Project folder to fix, relative to the workspace (default: the folder holding preflight.config.json)."
+        },
+        "preflight.cliCommand": {
+          "type": "string",
+          "default": "",
+          "description": "Command that runs the Preflight CLI (default: `pnpm -s preflight` when the workspace has that script, else `npx preflight`)."
+        },
+        "preflight.fixStyle": {
+          "type": "string",
+          "enum": [
+            "inline",
+            "helper"
+          ],
+          "default": "inline",
+          "enumDescriptions": [
+            "Write the rate limit and input cap into each route, in plain code (default).",
+            "One shared lib/preflight-guard.ts and withPreflight() around each handler."
+          ],
+          "description": "How Preflight writes its request guard."
+        }
       }
-    }
+    },
+    "colors": [
+      {
+        "id": "preflight.editedBackground",
+        "description": "A proposed block you have edited (Accept keeps your version).",
+        "defaults": {
+          "dark": "#e2c08d33",
+          "light": "#f5d76e55",
+          "highContrast": "#e2c08d33"
+        }
+      },
+      {
+        "id": "preflight.editedLineBackground",
+        "description": "Whole lines of a proposed block you have edited.",
+        "defaults": {
+          "dark": "#e2c08d1f",
+          "light": "#f5d76e33",
+          "highContrast": "#e2c08d1f"
+        }
+      },
+      {
+        "id": "preflight.manualLineBackground",
+        "description": "A line only you can fix, such as a leaked API key.",
+        "defaults": {
+          "dark": "#f1484833",
+          "light": "#f1484829",
+          "highContrast": "#f1484833"
+        }
+      }
+    ]
   },
   "devDependencies": {
     "@types/node": "^22.20.8",

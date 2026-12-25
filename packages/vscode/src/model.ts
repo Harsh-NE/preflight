@@ -37,6 +37,8 @@ export interface Segment {
   start: number;
   end: number;
   original: string;
+  /** What Preflight proposed for this block, to tell a block you edited from an untouched one. */
+  proposed: string;
 }
 
 /** Applies every edit of a file at once; returns the new text and where each block landed. */
@@ -48,7 +50,7 @@ export function applyAll(text: string, edits: (PlanEdit & { changeId: string })[
   for (const e of sorted) {
     if (e.pos < cursor) throw new Error(`overlapping edits at offset ${e.pos}`);
     out += text.slice(cursor, e.pos);
-    segments.push({ changeId: e.changeId, start: out.length, end: out.length + e.text.length, original: text.slice(e.pos, e.end) });
+    segments.push({ changeId: e.changeId, start: out.length, end: out.length + e.text.length, original: text.slice(e.pos, e.end), proposed: e.text });
     out += e.text;
     cursor = e.end;
   }
@@ -104,4 +106,31 @@ export function removedHint(original: string, max = 60): string {
   const first = original.split(/\r?\n/).find((l) => l.trim()) ?? "";
   const t = first.trim();
   return t.length > max ? t.slice(0, max - 1) + "…" : t;
+}
+
+/** Review state of one block in the current text: as proposed (green) or edited by you (yellow). */
+export function blockState(seg: Segment, docText: string): "proposed" | "edited" {
+  return docText.slice(seg.start, seg.end) === seg.proposed ? "proposed" : "edited";
+}
+
+/** A change counts as edited when any of its blocks is. */
+export function changeEdited(segments: Segment[], changeId: string, docText: string): boolean {
+  return segments.some((s) => s.changeId === changeId && blockState(s, docText) === "edited");
+}
+
+/**
+ * The 0-based line holding `anchor` (a manual step's line as it read before the review), nearest to
+ * `hint`, or -1 when it no longer exists: lines move while proposed blocks are inserted above them.
+ */
+export function findLine(lines: string[], anchor: string, hint: number): number {
+  const want = anchor.trim();
+  if (!want) return -1;
+  let best = -1;
+  for (let i = 0; i < lines.length; i++) if (lines[i].trim() === want && (best < 0 || Math.abs(i - hint) < Math.abs(best - hint))) best = i;
+  return best;
+}
+
+/** Title shown as a Source Control entry's name. A slash would split it into folders there. */
+export function scmLabel(title: string): string {
+  return title.replace(/\//g, "\u2215");
 }

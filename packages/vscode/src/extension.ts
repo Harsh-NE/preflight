@@ -6,7 +6,7 @@ import { exec } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { applyAll, removedHint, revertEdits, shift, type PlanChange, type ReviewPlan, type Segment } from "./model";
+import { applyAll, blockState, changeEdited, findLine, removedHint, revertEdits, scmLabel, shift, type PlanChange, type ReviewPlan, type Segment } from "./model";
 
 type State = "pending" | "accepted" | "declined";
 
@@ -20,6 +20,8 @@ interface Session {
   segments: Map<string, Segment[]>;
   guardUri: vscode.Uri | null;
   guardCreated: boolean;
+  /** Each manual step's line as it read when the review started, to find it again as lines move. */
+  manualAnchors: string[];
 }
 
 let session: Session | null = null;
@@ -39,16 +41,36 @@ const addedLine = vscode.window.createTextEditorDecorationType({
   backgroundColor: new vscode.ThemeColor("diffEditor.insertedLineBackground"),
 });
 const removed = vscode.window.createTextEditorDecorationType({});
+// a block you changed before accepting it: yellow, like a modified line in a diff gutter
+const edited = vscode.window.createTextEditorDecorationType({
+  backgroundColor: new vscode.ThemeColor("preflight.editedBackground"),
+  overviewRulerColor: new vscode.ThemeColor("editorOverviewRuler.modifiedForeground"),
+  overviewRulerLane: vscode.OverviewRulerLane.Left,
+  rangeBehavior: vscode.DecorationRangeBehavior.ClosedClosed,
+});
+const editedLine = vscode.window.createTextEditorDecorationType({
+  isWholeLine: true,
+  backgroundColor: new vscode.ThemeColor("preflight.editedLineBackground"),
+});
+// a problem only a person can fix (a leaked key): red, never edited by Preflight
+const manualLine = vscode.window.createTextEditorDecorationType({
+  isWholeLine: true,
+  backgroundColor: new vscode.ThemeColor("preflight.manualLineBackground"),
+  overviewRulerColor: new vscode.ThemeColor("editorOverviewRuler.errorForeground"),
+  overviewRulerLane: vscode.OverviewRulerLane.Right,
+});
 
 export function activate(ctx: vscode.ExtensionContext) {
   const tree = new ChangesTree();
+  const scm = new ReviewScm();
   ctx.subscriptions.push(
+    scm,
     vscode.window.registerTreeDataProvider("preflight.changes", tree),
     vscode.languages.registerCodeLensProvider({ scheme: "file" }, new Lenses()),
     vscode.workspace.registerTextDocumentContentProvider("preflight-original", { provideTextDocumentContent: (u) => originals.get(u.query) ?? "" }),
     vscode.commands.registerCommand("preflight.review", () => startReview().catch(showError)),
-    vscode.commands.registerCommand("preflight.accept", (x: unknown) => decide(idOf(x), "accepted").catch(showError)),
-    vscode.commands.registerCommand("preflight.decline", (x: unknown) => decide(idOf(x), "declined").catch(showError)),
+    vscode.commands.registerCommand("preflight.accept", (...xs: unknown[]) => decideMany(idsOf(xs), "accepted").catch(showError)),
+    vscode.commands.registerCommand("preflight.decline", (...xs: unknown[]) => decideMany(idsOf(xs), "declined").catch(showError)),
     vscode.commands.registerCommand("preflight.edit", (x: unknown) => editChange(idOf(x))),
     vscode.commands.registerCommand("preflight.compare", (x: unknown) => compare(idOf(x))),
     vscode.commands.registerCommand("preflight.reveal", (id: string) => reveal(id)),
@@ -56,11 +78,13 @@ export function activate(ctx: vscode.ExtensionContext) {
     vscode.commands.registerCommand("preflight.declineAll", () => decideAll("declined").catch(showError)),
     vscode.commands.registerCommand("preflight.verify", () => rerun()),
     vscode.commands.registerCommand("preflight.noop", () => {}),
+    vscode.commands.registerCommand("preflight.openManual", (i: number) => openManual(i)),
     vscode.workspace.onDidChangeTextDocument(onEdit),
     vscode.window.onDidChangeVisibleTextEditors(() => paint()),
     changed.event(() => {
       paint();
       tree.refresh();
+      scm.refresh();
       vscode.commands.executeCommand("setContext", "preflight.reviewing", Boolean(session && pending().length));
     }),
   );
@@ -88,7 +112,7 @@ async function startReview() {
 
   const plan = await vscode.window.withProgress(
     { location: vscode.ProgressLocation.Notification, title: "Preflight: planning fixes from the last check…" },
-    () => runJson<ReviewPlan>(`${cli} fix --project ${quote(projectArg)} --plan-json`, root),
+    () => runJson<ReviewPlan>(`${cli} fix --project ${quote(projectArg)} --plan-json --style ${vscode.workspace.getConfiguration("preflight").get<string>("fixStyle") === "helper" ? "helper" : "inline"}`, root),
   );
   if (plan.format !== "preflight-review/1") throw new Error("This version of the Preflight CLI is not supported. Update both together.");
   if (!plan.usedCheck) {
@@ -102,7 +126,7 @@ async function startReview() {
   }
   if (!plan.changes.length) {
     const manual = plan.manual.length ? ` ${plan.manual.length} manual step${plan.manual.length === 1 ? "" : "s"} remain (see the Preflight panel).` : "";
-    session = { plan, root, projectArg, cli, state: new Map(), segments: new Map(), guardUri: null, guardCreated: false };
+    session = { plan, root, projectArg, cli, state: new Map(), segments: new Map(), guardUri: null, guardCreated: false, manualAnchors: await anchors(plan) };
     changed.fire();
     return void vscode.window.showInformationMessage(`Preflight: nothing to fix automatically.${manual}`);
   }
@@ -116,7 +140,7 @@ async function startReview() {
     docs.set(f.file, doc);
   }
 
-  const s: Session = { plan, root, projectArg, cli, state: new Map(plan.changes.map((c) => [c.id, "pending" as State])), segments: new Map(), guardUri: null, guardCreated: false };
+  const s: Session = { plan, root, projectArg, cli, state: new Map(plan.changes.map((c) => [c.id, "pending" as State])), segments: new Map(), guardUri: null, guardCreated: false, manualAnchors: await anchors(plan) };
   if (plan.guard && plan.changes.some((c) => c.needsGuard)) {
     s.guardUri = vscode.Uri.file(path.join(plan.project, plan.guard.file));
     if (plan.guard.create) {
@@ -140,10 +164,10 @@ async function startReview() {
 
   const first = plan.changes[0];
   await reveal(first.id);
-  await vscode.commands.executeCommand("preflight.changes.focus");
   changed.fire();
+  await vscode.commands.executeCommand("workbench.view.scm");
   vscode.window.showInformationMessage(
-    `Preflight proposes ${plan.changes.length} change${plan.changes.length === 1 ? "" : "s"}. Accept, decline or edit each green block; nothing is saved until you decide.`,
+    `Preflight proposes ${plan.changes.length} change${plan.changes.length === 1 ? "" : "s"}, listed in Source Control under Preflight. ✓ keeps one, ✗ puts the original back; type in a green block to edit it (it turns yellow). Nothing is saved until you decide.`,
   );
 }
 
@@ -205,6 +229,10 @@ async function decide(id: string, to: "accepted" | "declined") {
   await settleGuard();
   changed.fire();
   if (!pending().length) await finished();
+}
+
+async function decideMany(ids: string[], to: "accepted" | "declined") {
+  for (const id of ids) await decide(id, to);
 }
 
 async function decideAll(to: "accepted" | "declined") {
@@ -314,17 +342,23 @@ function paint() {
     const inline: vscode.DecorationOptions[] = [];
     const lines: vscode.Range[] = [];
     const hints: vscode.DecorationOptions[] = [];
+    const yellow: vscode.DecorationOptions[] = [];
+    const yellowLines: vscode.Range[] = [];
+    const full = doc.getText();
     for (const s of segs) {
       const change = session!.plan.changes.find((c) => c.id === s.changeId)!;
       const range = new vscode.Range(doc.positionAt(s.start), doc.positionAt(s.end));
-      const hover = new vscode.MarkdownString(`**Preflight: ${change.title}**\n\nfixes: ${change.evidence}${s.original.trim() ? `\n\nreplaces:\n\n\`\`\`\n${s.original}\n\`\`\`` : ""}`);
-      inline.push({ range, hoverMessage: hover });
+      const mine = blockState(s, full) === "edited";
+      const hover = new vscode.MarkdownString(
+        `**Preflight: ${change.title}**${mine ? " · *edited by you: Accept keeps your version*" : ""}\n\nfixes: ${change.evidence}${s.original.trim() ? `\n\nreplaces:\n\n\`\`\`\n${s.original}\n\`\`\`` : ""}`,
+      );
+      (mine ? yellow : inline).push({ range, hoverMessage: hover });
       // whole new lines get a full-width highlight, like a diff
       const text = doc.getText(range);
       if (text.includes("\n")) {
         const first = range.start.character === 0 ? range.start.line : range.start.line + 1;
         const last = range.end.character === 0 ? range.end.line - 1 : range.end.line;
-        for (let l = first; l <= last; l++) lines.push(doc.lineAt(l).range);
+        for (let l = first; l <= last; l++) (mine ? yellowLines : lines).push(doc.lineAt(l).range);
       }
       const gone = removedHint(s.original);
       if (gone)
@@ -343,7 +377,10 @@ function paint() {
     }
     editor.setDecorations(added, inline);
     editor.setDecorations(addedLine, lines);
+    editor.setDecorations(edited, yellow);
+    editor.setDecorations(editedLine, yellowLines);
     editor.setDecorations(removed, hints);
+    editor.setDecorations(manualLine, manualRanges(doc));
   }
 }
 
@@ -417,15 +454,135 @@ class ChangesTree implements vscode.TreeDataProvider<Node> {
   }
 }
 
+// ---------------- Source Control view ----------------
+
+/**
+ * The review as a Source Control provider, next to Git: To review / Accepted / Declined / Fix yourself,
+ * with ✓ and ✗ on each entry and the number left to review on the activity bar badge.
+ */
+class ReviewScm implements vscode.Disposable {
+  private sc: vscode.SourceControl | null = null;
+  private groups: Record<"review" | "accepted" | "declined" | "manual", vscode.SourceControlResourceGroup> | null = null;
+
+  refresh() {
+    const s = session;
+    if (!s) return;
+    if (!this.sc) {
+      this.sc = vscode.scm.createSourceControl("preflight", "Preflight", vscode.Uri.file(s.plan.project));
+      this.sc.inputBox.visible = false;
+      this.sc.acceptInputCommand = { command: "preflight.acceptAll", title: "Accept all" };
+      this.groups = {
+        review: this.sc.createResourceGroup("review", "To review"),
+        accepted: this.sc.createResourceGroup("accepted", "Accepted"),
+        declined: this.sc.createResourceGroup("declined", "Declined"),
+        manual: this.sc.createResourceGroup("manual", "Fix yourself"),
+      };
+      for (const g of Object.values(this.groups)) g.hideWhenEmpty = true;
+    }
+    const g = this.groups!;
+    const entry = (c: PlanChange, state: State): vscode.SourceControlResourceState & { changeId: string } => {
+      const text = state === "pending" ? currentText(c) : null;
+      const mine = text != null && changeEdited(s.segments.get(fileUri(c).toString()) ?? [], c.id, text);
+      const icon =
+        state === "accepted"
+          ? new vscode.ThemeIcon("check", new vscode.ThemeColor("testing.iconPassed"))
+          : state === "declined"
+            ? new vscode.ThemeIcon("close", new vscode.ThemeColor("disabledForeground"))
+            : mine
+              ? new vscode.ThemeIcon("edit", new vscode.ThemeColor("editorOverviewRuler.modifiedForeground"))
+              : new vscode.ThemeIcon("diff-added", new vscode.ThemeColor("gitDecoration.addedResourceForeground"));
+      return {
+        changeId: c.id,
+        // the path's last part is what the view shows as the name, the rest as the folder
+        resourceUri: vscode.Uri.from({ scheme: "preflight-change", path: `/${c.file}/${scmLabel(c.title)}`, query: `change=${encodeURIComponent(c.id)}` }),
+        command: { title: "Show", command: "preflight.reveal", arguments: [c.id] },
+        contextValue: state === "pending" ? (mine ? "pendingEdited" : "pending") : state,
+        decorations: {
+          iconPath: icon,
+          strikeThrough: state === "declined",
+          faded: state === "declined",
+          tooltip: `${c.title}${mine ? " (edited by you: ✓ keeps your version)" : ""}\nfixes: ${c.evidence}\n${c.file}:${c.line}`,
+        },
+      };
+    };
+    g.review.resourceStates = s.plan.changes.filter((c) => s.state.get(c.id) === "pending").map((c) => entry(c, "pending"));
+    g.accepted.resourceStates = s.plan.changes.filter((c) => s.state.get(c.id) === "accepted").map((c) => entry(c, "accepted"));
+    g.declined.resourceStates = s.plan.changes.filter((c) => s.state.get(c.id) === "declined").map((c) => entry(c, "declined"));
+    g.manual.resourceStates = s.plan.manual.map((m, i) => ({
+      resourceUri: vscode.Uri.from({ scheme: "preflight-manual", path: `/${m.file}/${scmLabel(`line ${m.line}: ${m.message.split(/[.:]/)[0]}`)}`, query: `manual=${i}` }),
+      command: { title: "Open", command: "preflight.openManual", arguments: [i] },
+      contextValue: "manual",
+      decorations: { iconPath: new vscode.ThemeIcon("error", new vscode.ThemeColor("errorForeground")), tooltip: m.message },
+    }));
+    this.sc!.count = g.review.resourceStates.length;
+  }
+
+  dispose() {
+    this.sc?.dispose();
+  }
+}
+
 // ---------------- helpers ----------------
 
 const originals = new Map<string, string>();
 
-/** Commands get an id from a CodeLens, or a tree node from the side panel's buttons. */
+/** Commands get an id from a CodeLens, a tree node from the side panel, or Source Control entries. */
 function idOf(x: unknown): string {
   if (typeof x === "string") return x;
-  const n = x as { kind?: string; change?: PlanChange } | undefined;
-  return n?.change?.id ?? "";
+  const n = x as { kind?: string; change?: PlanChange; changeId?: string; resourceUri?: vscode.Uri } | undefined;
+  return n?.change?.id ?? n?.changeId ?? new URLSearchParams(n?.resourceUri?.query ?? "").get("change") ?? "";
+}
+
+/** Source Control passes the clicked entry, then every selected entry as an array. */
+function idsOf(xs: unknown[]): string[] {
+  const all = xs.flatMap((x) => (Array.isArray(x) ? x : [x])).map(idOf).filter(Boolean);
+  return [...new Set(all)];
+}
+
+/** Each manual step's line text before the review, so it can be found after blocks move it. */
+async function anchors(plan: ReviewPlan): Promise<string[]> {
+  return Promise.all(
+    plan.manual.map(async (m) => {
+      try {
+        const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(path.join(plan.project, m.file)));
+        return m.line >= 1 && m.line <= doc.lineCount ? doc.lineAt(m.line - 1).text : "";
+      } catch {
+        return "";
+      }
+    }),
+  );
+}
+
+/** Red lines: what only a person can fix, where it is now in this document. */
+function manualRanges(doc: vscode.TextDocument): vscode.DecorationOptions[] {
+  const s = session;
+  if (!s || !doc.uri.fsPath.startsWith(s.plan.project)) return [];
+  const lines = doc.getText().split(/\r?\n/);
+  const out: vscode.DecorationOptions[] = [];
+  s.plan.manual.forEach((m, i) => {
+    if (rel(doc.uri) !== m.file) return;
+    const line = findLine(lines, s.manualAnchors[i] ?? "", m.line - 1);
+    if (line < 0) return;
+    out.push({ range: doc.lineAt(line).range, hoverMessage: new vscode.MarkdownString(`**Preflight: fix this yourself**\n\n${m.message}`) });
+  });
+  return out;
+}
+
+async function openManual(i: number) {
+  const s = session;
+  const m = s?.plan.manual[i];
+  if (!s || !m) return;
+  const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(path.join(s.plan.project, m.file)));
+  const line = Math.max(0, findLine(doc.getText().split(/\r?\n/), s.manualAnchors[i] ?? "", m.line - 1));
+  const editor = await vscode.window.showTextDocument(doc, { preview: false });
+  editor.selection = new vscode.Selection(line, 0, line, 0);
+  editor.revealRange(new vscode.Range(line, 0, line, 0), vscode.TextEditorRevealType.InCenter);
+}
+
+/** Text of a change's file right now (open document if any), for the edited check. */
+function currentText(c: PlanChange): string | null {
+  const uri = fileUri(c).toString();
+  return vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri)?.getText() ?? null;
 }
 
 function pending(): PlanChange[] {

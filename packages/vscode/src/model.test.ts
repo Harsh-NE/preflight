@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyAll, applyOffsets, removedHint, revertEdits, shift } from "./model.ts";
+import { applyAll, applyOffsets, blockState, changeEdited, findLine, removedHint, revertEdits, scmLabel, shift } from "./model.ts";
 
 const original = "export async function POST(req) {\n  call({ a });\n}\n";
 const edits = [
@@ -63,4 +63,23 @@ test("CRLF files keep their line endings", () => {
 test("the struck-through hint shows the first replaced line", () => {
   assert.equal(removedHint("export async function POST"), "export async function POST");
   assert.equal(removedHint("\n  requestOptions,\n"), "requestOptions,");
+});
+
+test("a block reads as edited (yellow) once you type in it, and as proposed (green) again if you undo", () => {
+  const { text, segments } = applyAll(original, edits);
+  const cap = segments.find((s) => s.changeId === "C2")!;
+  assert.equal(blockState(cap, text), "proposed");
+  const typed = applyOffsets(text, [{ start: cap.start + 14, end: cap.start + 17, text: "800" }]);
+  shift(segments, cap.start + 14, 3, 3);
+  assert.equal(blockState(cap, typed), "edited");
+  assert.equal(changeEdited(segments, "C2", typed), true);
+  assert.equal(changeEdited(segments, "C1", typed), false);
+  assert.equal(blockState(cap, text), "proposed");
+});
+
+test("a manual step's line is found again after blocks were inserted above it", () => {
+  const lines = ["import x;", "// added", "// added", "export const KEY = process.env.NEXT_PUBLIC_OPENAI_KEY;", "", "export const KEY = 1;"];
+  assert.equal(findLine(lines, "  export const KEY = process.env.NEXT_PUBLIC_OPENAI_KEY;", 1), 3);
+  assert.equal(findLine(lines, "gone", 1), -1);
+  assert.equal(scmLabel("rate limit 20/min per client"), "rate limit 20\u2215min per client");
 });

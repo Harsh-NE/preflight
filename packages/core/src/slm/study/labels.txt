@@ -1,0 +1,127 @@
+# Hand labels for the real-repo study. One line per route:
+#   <repo index> <route> | <kind> <file>:<line> [value] ; ...      (nothing after | = no protections)
+#   X <repo index> <route> | <reason>                               (left out: the label would be a guess)
+# Rules: the spec's. Input checks limit the user's request (length, truncation, message count), not other data.
+# Sign-in checks reject requests without a user. Numeric kinds need their number in the slice. The line is
+# where the request is turned away (or the cap/signal property). Candidates rejected are noted with "-".
+0 /api/chatbot |                                  - if (!stream ...) is a response check, not auth
+0 /api/generate-component |                       - .slice(0, 120) trims skill descriptions, not input
+0 /api/generate-suggestions |
+0 /api/vibecode/generate-details | auth_gate app/api/vibecode/generate-details/route.ts:35
+1 /api/ai/ask | input_check app/api/ai/ask/route.ts:9 1000
+2 /api/demo/chatbot |
+2 /api/demo/tool-calling |
+2 /api/primitives/chatbot |
+2 /api/primitives/tool-calling |
+3 /api/chat | input_check app/api/chat/route.ts:43 30 ; input_check app/api/chat/route.ts:48 1000 ; output_cap app/api/chat/route.ts:64 512     - rate limit RATE_LIMIT not in slice
+4 /api/chat | auth_gate app/api/chat/route.ts:88       - answersPerDay not in slice
+5 /api/chat | auth_gate app/api/chat/route.ts:18 ; output_cap lib/groq.ts:31 1024
+5 /api/demo | rate_limit app/api/demo/route.ts:31 5 ; output_cap app/api/demo/route.ts:182 1000
+5 /api/health | auth_gate app/api/health/route.ts:23 ; output_cap lib/groq.ts:103 1024     - slices of repo files are not user input
+5 /api/readme | auth_gate app/api/readme/route.ts:11 ; output_cap app/api/readme/route.ts:134 2048
+5 /api/review | auth_gate app/api/review/route.ts:17 ; output_cap lib/groq.ts:58 1024
+6 /api/agents/run | auth_gate app/api/agents/run/route.ts:39     - gate.allowed: limit not in slice
+6 /api/chat | auth_gate app/api/chat/route.ts:22
+6 /api/conversations/title | auth_gate app/api/conversations/title/route.ts:35 ; input_check lib/generate-title.ts:28 300 ; output_cap lib/generate-title.ts:34 30
+6 /api/sandbox/run |
+7 /api/portfolio-chat | output_cap app/api/portfolio-chat/route.ts:211 220     - enforceRateLimit: limit not in slice
+8 /api/search | auth_gate app/api/search/route.ts:111     - Upstash window not in slice
+9 /api/chat | output_cap app/api/chat/route.ts:73 4096
+9 /api/convert | output_cap app/api/convert/route.ts:23 2048
+10 /api/chat | input_check app/api/chat/route.ts:79 500 ; input_check app/api/chat/route.ts:95 5 ; output_cap app/api/chat/route.ts:132 400     - Upstash window not in slice
+11 /api/tts |
+12 /api/chat | abort_signal app/api/chat/route.ts:270     - getMaxOutputTokens(...) has no visible number
+12 /api/title | output_cap app/api/title/route.ts:39 80
+13 /api/chat | auth_gate app/api/chat/route.ts:11
+13 /api/webhooks/incoming | auth_gate app/api/webhooks/incoming/route.ts:28 ; auth_gate app/api/webhooks/incoming/route.ts:50     - 404s for missing records are not sign-in checks
+13 /api/widget/chat |                                   - 404 for an unknown bot is not a sign-in check
+14 /api/chat |                                          - maxSteps bounds tool steps, not a kind in the spec
+15 /api/analyze-report | auth_gate app/api/analyze-report/route.ts:15
+15 /api/chat | auth_gate app/api/chat/route.ts:13
+16 /api/chat | input_check app/api/chat/route.ts:47 16 ; input_check app/api/chat/route.ts:50 1000 ; output_cap app/api/chat/route.ts:58 200
+17 /api/chat | input_check app/api/chat/route.ts:37 20000 ; input_check app/api/chat/route.ts:38 200 ; input_check app/api/chat/route.ts:44 30 ; output_cap app/api/chat/route.ts:60 1000 ; rate_limit lib/ai-access.ts:84 30     - DAILY reads the environment
+17 /api/discover/ask | input_check app/api/discover/ask/route.ts:39 600     - PER_HOUR table was trimmed out of this slice
+17 /api/enhance | rate_limit lib/ai-access.ts:84 90     - MAX_INPUT not in slice
+18 /api/ai/chat | output_cap app/api/ai/chat/route.ts:277 8000     - consent check is not sign-in; tool budget is not input
+18 /api/ai/extract-positions |
+18 /api/cron/review-stale-symbols |
+19 /api/ai/claude | rate_limit app/api/ai/claude/route.ts:38 600 ; output_cap app/api/ai/claude/route.ts:60 16000 ; abort_signal app/api/ai/claude/route.ts:70     - origin check is not sign-in
+20 /api/chat | auth_gate app/api/chat/route.ts:43     - handleRateLimit: limit not in slice; cap is conditional (undefined with a user key)
+20 /api/image | auth_gate app/api/image/route.ts:16
+20 /api/models |
+20 /api/title | auth_gate app/api/title/route.ts:38 ; input_check app/api/title/route.ts:42 500
+21 /api/chat | output_cap lib/query.ts:24 120     - RATE_LIMIT and HISTORY_LIMIT not in slice
+22 /api/ai/chat | input_check app/api/ai/chat/route.ts:76 20 ; auth_gate app/api/ai/chat/route.ts:558 ; output_cap app/api/ai/chat/route.ts:604 1600
+23 /api/chat | input_check app/api/chat/route.ts:79 500 ; input_check app/api/chat/route.ts:95 5 ; output_cap app/api/chat/route.ts:132 400     - same template as [10]: same family
+24 /api/chat |                                          - limiter numbers live outside the slice; tool-call schema is not request input
+24 /api/demo/chat |
+24 /api/demo/questions-chat | output_cap app/api/demo/questions-chat/route.ts:58 600     - z schema describes tool output, not input
+25 /api/chat | rate_limit app/api/chat/route.ts:32 50
+25 /api/similar_topics | rate_limit app/api/similar_topics/route.ts:26 50
+26 /api/admin/test-model |
+26 /api/chat |
+26 /api/validate-diagram | output_cap app/api/validate-diagram/route.ts:149 1024 ; abort_signal app/api/validate-diagram/route.ts:151     - MAX_IMAGE_DATA_LENGTH not in slice; quota reads the environment
+26 /api/validate-model |
+27 /api/ai | abort_signal app/api/ai/route.ts:548     - same-origin, human-check and session-token checks are not sign-in; limits not in slice; cap is user-set
+28 /api/chat | output_cap app/api/chat/route.ts:71 500     - 404 for an unknown agent is not sign-in
+29 /api/chat/anthropic | auth_gate lib/server-chat-helpers.ts:20     - caps read CHAT_SETTING_LIMITS (not in slice); API-key presence is not sign-in
+29 /api/chat/azure | auth_gate lib/server-chat-helpers.ts:20
+29 /api/chat/google | auth_gate lib/server-chat-helpers.ts:20
+29 /api/chat/mistral | auth_gate lib/server-chat-helpers.ts:20
+29 /api/chat/openai | auth_gate lib/server-chat-helpers.ts:20
+29 /api/command | auth_gate lib/server-chat-helpers.ts:20
+30 /api/prompt/improve | input_check app/api/prompt/improve/route.ts:7 1200 ; output_cap app/api/prompt/improve/route.ts:26 220
+31 /api/ai/plan | rate_limit app/api/ai/plan/route.ts:58 3 ; output_cap app/api/ai/plan/route.ts:125 2048     - credit balance has no fixed number
+32 /api/chat |                                          - copy of [26]: same family
+33 /api/pipeline/auto-process | auth_gate app/api/pipeline/auto-process/route.ts:27     - stored article text is not request input
+33 /api/pipeline/manage |
+33 /api/pipeline/process |
+33 /api/summarize | auth_gate app/api/summarize/route.ts:28     - scraped page text is not request input
+34 /api/analyse | input_check app/api/analyse/route.ts:47 16000 ; input_check app/api/analyse/route.ts:49 8 ; input_check app/api/analyse/route.ts:55 2000 ; input_check app/api/analyse/route.ts:57 10 ; input_check app/api/analyse/route.ts:59 2000 ; output_cap app/api/analyse/route.ts:66 1400 ; output_cap app/api/analyse/route.ts:95 4000     - rate limits live outside the slice; later slices parse model output
+34 /api/clarify | input_check app/api/clarify/route.ts:184 4000 ; input_check app/api/clarify/route.ts:187 4000 ; output_cap app/api/clarify/route.ts:193 1600     - credit balance has no fixed number
+34 /api/diagram | input_check app/api/diagram/route.ts:122 4000 ; input_check app/api/diagram/route.ts:124 4000 ; input_check app/api/diagram/route.ts:134 400 ; output_cap app/api/diagram/route.ts:155 900
+34 /api/doc-table | input_check app/api/doc-table/route.ts:34 800 ; output_cap app/api/doc-table/route.ts:41 1500     - key-rotation loop is bounded by keys.length, not a fixed number
+34 /api/edit-deck | input_check app/api/edit-deck/route.ts:284 2000 ; output_cap app/api/edit-deck/route.ts:321 2500
+34 /api/edit-doc | input_check app/api/edit-doc/route.ts:25 1000 ; output_cap lib/groqDoc.ts:185 8000
+34 /api/edit-slide | input_check app/api/edit-slide/route.ts:870 2000 ; input_check app/api/edit-slide/route.ts:940 6 ; input_check app/api/edit-slide/route.ts:941 200
+34 /api/exai | input_check app/api/exai/route.ts:71 4000 ; input_check app/api/exai/route.ts:73 12 ; input_check app/api/exai/route.ts:75 4000 ; output_cap app/api/exai/route.ts:82 1200     - plan limit has no fixed number
+35 /api/continue | output_cap app/api/continue/route.ts:196 150     - API-key presence (bring your own key) is not sign-in
+35 /api/debate | output_cap app/api/debate/route.ts:133 120 ; output_cap app/api/debate/route.ts:209 400
+35 /api/extract-concepts | output_cap app/api/extract-concepts/route.ts:35 800
+35 /api/generate-prototypes | output_cap app/api/generate-prototypes/route.ts:11 6000
+35 /api/generate-refined | output_cap app/api/generate-refined/route.ts:45 6000
+36 /api/chat |
+36 /api/diagram-repair |                                - candidates parse model output
+36 /api/model-compare | abort_signal app/api/model-compare/route.ts:231     - abortSignal is req.signal (line 159)
+36 /api/model-validation | output_cap app/api/model-validation/route.ts:54 50 ; retry_bound app/api/model-validation/route.ts:56 1
+36 /api/ppt/blueprint |
+36 /api/ppt/render-slide |
+37 /api/chat | auth_gate app/api/chat/route.ts:14 ; output_cap app/api/chat/route.ts:170 4000 ; output_cap app/api/chat/route.ts:302 4000     - truncations of stored file analysis are not request input
+37 /api/chats/message | auth_gate app/api/chats/message/route.ts:24     - history read from the database is not request input
+37 /api/file-process | auth_gate app/api/file-process/route.ts:14 ; output_cap app/api/file-process/route.ts:220 1000 ; output_cap app/api/file-process/route.ts:259 500
+37 /api/file-upload | auth_gate app/api/file-upload/route.ts:16 ; output_cap app/api/file-upload/route.ts:101 300
+37 /api/image-process | auth_gate app/api/image-process/route.ts:24 ; output_cap app/api/image-process/route.ts:95 1000
+37 /api/process-file | auth_gate app/api/process-file/route.ts:13 ; output_cap app/api/process-file/route.ts:170 300 ; output_cap app/api/process-file/route.ts:213 300
+37 /api/test-ai | output_cap app/api/test-ai/route.ts:27 200
+37 /api/test-document-process | output_cap app/api/test-document-process/route.ts:132 500
+38 /api/analyze | output_cap app/api/analyze/route.ts:202 8000     - limits are in comments or a fallback object; MAX_BODY_SIZE not in slice
+39 /api/webhooks/zapi | output_cap app/api/webhooks/zapi/route.ts:47 256
+40 /api/chat | abort_signal app/api/chat/route.ts:69
+40 /api/completion |
+41 /api/chat |
+41 /api/cohere |
+42 /api/batch | auth_gate app/api/batch/route.ts:51 ; output_cap app/api/batch/route.ts:182 3000     - env-key check is not sign-in
+42 /api/debug-dish | auth_gate app/api/debug-dish/route.ts:12 ; output_cap app/api/debug-dish/route.ts:78 500
+42 /api/generate | auth_gate app/api/generate/route.ts:16 ; output_cap app/api/generate/route.ts:99 2000
+42 /api/validate-content | auth_gate app/api/validate-content/route.ts:12 ; output_cap app/api/validate-content/route.ts:41 100
+42 /dashboard/generate | auth_gate app/(dashboard)/dashboard/generate/route.ts:15 ; output_cap app/(dashboard)/dashboard/generate/route.ts:65 2000
+43 /api |
+44 /api/suggest-prompt | output_cap app/api/suggest-prompt/route.ts:97 200
+44 /api/video-title | output_cap app/api/video-title/route.ts:50 80
+45 /api/chat | output_cap app/api/chat/route.ts:65 500 ; retry_bound app/api/chat/route.ts:67 1
+46 /api/completion | input_check app/api/completion/route.ts:24 20 ; auth_gate app/api/completion/route.ts:47
+47 /api/chat | retry_bound app/api/chat/route.ts:114 2
+47 /api/compact |                                       - context compaction works on stored history
+48 /api/chat |                                          - MAX_HISTORY_MESSAGES not in slice
+49 /api/ai |
+49 /api/ai-search |                                     - env-key check is not a rate limit

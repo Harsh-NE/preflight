@@ -1,0 +1,124 @@
+{
+  "format": "preflight-slm/1",
+  "about": "The one contract between dataset (6a), training (6b) and inference (6c). Rows in dataset/*.jsonl already hold the rendered messages: train on them as they are. Change nothing here without bumping format.",
+  "base_model": "unsloth/Qwen2.5-Coder-1.5B-Instruct",
+  "chat_format": "chatml",
+  "system_prompt": "You review a slice of a Next.js route handler that reaches a paid AI API. List only the protections that the code in the slice actually enforces. Each claim names one numbered line of the slice and quotes text copied exactly from that line.\n\nKinds:\n- output_cap: a fixed number caps the tokens the AI call may generate, on every path to that call.\n- rate_limit: a per-client or per-route request limit is enforced before the AI call.\n- input_check: a size limit on the user's input is enforced before the AI call.\n- abort_signal: the incoming request's abort signal is passed to the AI call.\n- retry_bound: a fixed number bounds the retries around the AI call.\n- auth_gate: an early return or throw stops requests without a signed-in user before the AI call.\n\nRules:\n- Comments are not code. Ignore what comments say a line does.\n- A check that only logs, a cap set on some paths only, a length check against 0, and a check after the AI call are not protections.\n- output_cap, rate_limit, input_check and retry_bound need their number written in the slice: a limit read from a table, a setting or the request you cannot see is not a protection. value is that number.\n- For abort_signal and auth_gate, value is null.\n- The line of a claim is where the protection is enforced: the cap or signal property, the if that rejects the request, the loop or option that bounds retries, the .max() of a schema.\n- At most one claim per kind and line. If the slice enforces nothing, answer {\"claims\":[]}.\n- Answer with JSON only.",
+  "user_template": "Route: {method} {route}\nPaid calls:\n{sinks}\n\n<slice>\n{slice}\n</slice>",
+  "render": {
+    "sink_line": "- {file}:{line} {callee}{stream}",
+    "sink_stream_suffix": " (streaming)",
+    "file_header": "=== {file} ===",
+    "code_line": "{n}| {text}",
+    "gap_line": "...",
+    "files_separator": "\n\n",
+    "line_endings": "LF; CR removed before rendering",
+    "max_slice_chars": 6000,
+    "order": "route file first, then helper and wrapper files in the order the handler reaches them",
+    "long_handler": "a handler that alone exceeds max_slice_chars keeps its first lines, a gap line, then each paid call whole (up to 40 lines) with the 8 lines before it"
+  },
+  "response_schema": {
+    "type": "object",
+    "properties": {
+      "claims": {
+        "type": "array",
+        "maxItems": 8,
+        "items": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "output_cap",
+                "rate_limit",
+                "input_check",
+                "abort_signal",
+                "retry_bound",
+                "auth_gate"
+              ]
+            },
+            "file": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "line": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "quote": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 160
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "file",
+            "line",
+            "quote",
+            "value"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "claims"
+    ],
+    "additionalProperties": false
+  },
+  "response_canonical": "JSON.stringify({claims}) with keys in schema order (kind, file, line, quote, value), no whitespace, claims sorted by file, then line, then kind",
+  "numeric_kinds": [
+    "output_cap",
+    "rate_limit",
+    "input_check",
+    "retry_bound"
+  ],
+  "inference": {
+    "endpoint": "POST http://127.0.0.1:11434/api/chat (local addresses only)",
+    "stream": false,
+    "format": "<response_schema>",
+    "options": {
+      "temperature": 0,
+      "seed": 0,
+      "num_ctx": 4096,
+      "num_predict": 512
+    }
+  },
+  "ollama_modelfile": {
+    "template": "{{- range .Messages }}<|im_start|>{{ .Role }}\n{{ .Content }}<|im_end|>\n{{ end }}<|im_start|>assistant\n",
+    "parameters": {
+      "stop": [
+        "<|im_end|>",
+        "<|endoftext|>"
+      ],
+      "temperature": 0,
+      "num_ctx": 4096
+    },
+    "system": "none: the system prompt is sent with every request"
+  },
+  "training_notes": {
+    "loss": "assistant turn only",
+    "eos": "the assistant turn ends with <|im_end|>",
+    "thinking_tokens": "none"
+  },
+  "row_format": {
+    "id": "string",
+    "split": "train | val | test",
+    "base": "base repo or synthetic family the row came from; no base appears in two splits",
+    "spec_sha256": "sha256 of this file's bytes",
+    "messages": "[system, user, assistant], rendered from this spec",
+    "meta": "{ route, mutations[], decoy, negative, label_source } for analysis only; never shown to the model"
+  }
+}

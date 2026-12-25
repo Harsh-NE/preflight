@@ -1,0 +1,56 @@
+# Third-party code in this dataset
+
+The slices in these rows quote code from the repositories below, each under its own license at the
+listed commit. Copyright stays with their authors.
+
+- moazamdotdev/shadway @ 2067deb11496 — MIT — https://github.com/moazamdotdev/shadway
+- gderamchi/harmony @ 6f7e5c843863 — Apache-2.0 — https://github.com/gderamchi/harmony
+- ibelick/prompt-kit @ 5a9496635cc0 — MIT — https://github.com/ibelick/prompt-kit
+- gjkeller/keller.cv @ fe8d3e973853 — MIT — https://github.com/gjkeller/keller.cv
+- fuma-nama/mixedbread-chat @ 19ad6b620e90 — MIT — https://github.com/fuma-nama/mixedbread-chat
+- jatin12-alt/CodeSense-AI @ bbe79caf6a28 — MIT — https://github.com/jatin12-alt/CodeSense-AI
+- Kevin-Liu-01/Loop @ f2be37da8515 — MIT — https://github.com/Kevin-Liu-01/Loop
+- cyrilkups/Portfolio @ 7f990fab3b74 — MIT — https://github.com/cyrilkups/Portfolio
+- KasPeR0990/yurei-app @ 1eb187f96904 — Apache-2.0 — https://github.com/KasPeR0990/yurei-app
+- HeXiaoShu520/mermaid-visual-editor @ d1548730a981 — MIT — https://github.com/HeXiaoShu520/mermaid-visual-editor
+- SAGAR-TAMANG/sagartamang.com @ 9ac6770c4da2 — MIT — https://github.com/SAGAR-TAMANG/sagartamang.com
+- jha16rohit/knowsamvidhan @ d132bfaeaf66 — MIT — https://github.com/jha16rohit/knowsamvidhan
+- GrapeCityXA/spreadjs-ai-agent @ 8d221ec74ead — Apache-2.0 — https://github.com/GrapeCityXA/spreadjs-ai-agent
+- MentterLabs/fourthchat @ 9a2330698806 — MIT — https://github.com/MentterLabs/fourthchat
+- instavm/coderunner-ui @ d471f3905fcf — Apache-2.0 — https://github.com/instavm/coderunner-ui
+- sandysptra09/sipor-ma-app @ d77ae36c42a3 — MIT — https://github.com/sandysptra09/sipor-ma-app
+- igorfelipeduca/aqua @ d72926188b9b — MIT — https://github.com/igorfelipeduca/aqua
+- itamarhanan/paperless @ bf4f9fcf42a8 — MIT — https://github.com/itamarhanan/paperless
+- unav4ila8le/foliofox @ df349a793523 — MIT — https://github.com/unav4ila8le/foliofox
+- shiwani42/recall-desk @ b8ab0fd2fe8e — MIT — https://github.com/shiwani42/recall-desk
+- lokeswaran-aj/open-fiesta @ ced750b23d53 — Apache-2.0 — https://github.com/lokeswaran-aj/open-fiesta
+- samir0607/doc-assistant @ 971e7568dab7 — MIT — https://github.com/samir0607/doc-assistant
+- x1xhlol/zero-calendar @ 5e277794ee52 — MIT — https://github.com/x1xhlol/zero-calendar
+- eNVy047/narayan.xoraxi.com @ f8df251ec22f — MIT — https://github.com/eNVy047/narayan.xoraxi.com
+- victorcodess/nexus-ui @ d69deec19ee2 — MIT — https://github.com/victorcodess/nexus-ui
+- james-julius/recursive-gpt @ cfc206282af3 — MIT — https://github.com/james-julius/recursive-gpt
+- DayuanJiang/next-ai-draw-io @ de622acf3233 — Apache-2.0 — https://github.com/DayuanJiang/next-ai-draw-io
+- MeiSiristhebest/mystic @ 609a4d4d68a5 — MIT — https://github.com/MeiSiristhebest/mystic
+- aubler/SelfyAI @ 739f90baea95 — MIT — https://github.com/aubler/SelfyAI
+- twinnybloggers/chatbot-ui @ 322577c28e42 — MIT — https://github.com/twinnybloggers/chatbot-ui
+- harshith-vaddiparthy/UGC-dashboard @ 274c42cc5686 — MIT — https://github.com/harshith-vaddiparthy/UGC-dashboard
+- Brainfuel-Quantum-Ai-Labs/DebtShield @ 688853cf4b0b — MIT — https://github.com/Brainfuel-Quantum-Ai-Labs/DebtShield
+- chadkunsman/next-ai-draw-io @ 78be33b9eca3 — Apache-2.0 — https://github.com/chadkunsman/next-ai-draw-io
+- deepu0/frontend-junction @ 1e3936cb825b — Unlicense — https://github.com/deepu0/frontend-junction
+- izhan0102/exdeck @ a274ad768201 — MIT — https://github.com/izhan0102/exdeck
+- rachelmiller8833-hub/ArchAI @ ee734e25b4ac — MIT — https://github.com/rachelmiller8833-hub/ArchAI
+- cos43/flowpilot @ 3019587d6158 — MIT — https://github.com/cos43/flowpilot
+- sa-fw-an/ChatGpt-Clone @ 90b1295ee5cb — MIT — https://github.com/sa-fw-an/ChatGpt-Clone
+- MxCorpIn/Repolyze @ 042469ec176d — MIT — https://github.com/MxCorpIn/Repolyze
+- Naggin/moneyzin @ e669c889dcdf — MIT — https://github.com/Naggin/moneyzin
+- senbo1/chat0 @ 7257573ac4ce — MIT — https://github.com/senbo1/chat0
+- drali9696/hgh @ 64ee90e5b6a3 — MIT — https://github.com/drali9696/hgh
+- RanitDERIA/Chefini @ 81f0af6cc29f — MIT — https://github.com/RanitDERIA/Chefini
+- newutopiaexpress/swift-ai-voice-assistant-v2 @ 298e2b27a49d — MIT — https://github.com/newutopiaexpress/swift-ai-voice-assistant-v2
+- openai/openai-sora-sample-app @ 1bd8b5cd4706 — MIT — https://github.com/openai/openai-sora-sample-app
+- zixing8284/fancy-term @ 1ef180f6000d — MIT — https://github.com/zixing8284/fancy-term
+- openshiporg/openfront @ 62e532107670 — MIT — https://github.com/openshiporg/openfront
+- AlbertCJC/openclaude @ edc5b6ec5f16 — MIT — https://github.com/AlbertCJC/openclaude
+- heysagnik/diy-analytics @ a72b94d804a3 — MIT — https://github.com/heysagnik/diy-analytics
+- ProofPal/stellar-proof @ 464d68354805 — MIT — https://github.com/ProofPal/stellar-proof
+- vercel/ai-chatbot @ a8989b5 and mckaywrigley/chatbot-ui @ 81328b6 (extra/v1-real.jsonl) — Apache-2.0 / MIT

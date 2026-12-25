@@ -5,12 +5,18 @@
   "type": "module",
   "description": "Preflight engine: mock provider, probes, scanner, guards (no UI).",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./slm/slice": "./src/slm/slice.ts",
+    "./slm/review": "./src/slm/review.ts",
+    "./slm/model": "./src/slm/model.ts",
+    "./slm/eval": "./src/slm/eval.ts",
+    "./slm/checker": "./src/slm/checker.ts"
   },
   "scripts": {
     "proxy": "tsx src/proxy/server.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "tsx --test src/proxy/*.test.ts src/discover/*.test.ts src/fix/*.test.ts"
+    "test": "tsx --test src/proxy/*.test.ts src/discover/*.test.ts src/fix/*.test.ts src/slm/*.test.ts",
+    "dataset": "tsx src/slm/build-dataset.ts"
   },
   "dependencies": {
     "js-tiktoken": "^1.0.21",

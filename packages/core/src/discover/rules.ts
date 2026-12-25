@@ -37,7 +37,7 @@ export const PROVIDER_RULES: ProviderRule[] = [
 ];
 
 /** Rate limiters that prove a limit (libraries and Preflight's own guard): PASS. */
-export const RATE_LIBRARY_RE = /\bnew\s+Ratelimit\s*\(|@upstash\/ratelimit|\bwithPreflight\b|\bRateLimiter(Memory|Redis|Postgres|Mongo)\b|rate-limiter-flexible|Ratelimit\.(slidingWindow|fixedWindow|tokenBucket)|\b\w*(limiter|[Rr]atelimit)\w*\.(limit|consume|check)\s*\(/;
+export const RATE_LIBRARY_RE = /\bpreflightTakeLimit\s*\(|\bnew\s+Ratelimit\s*\(|@upstash\/ratelimit|\bwithPreflight\b|\bRateLimiter(Memory|Redis|Postgres|Mongo)\b|rate-limiter-flexible|Ratelimit\.(slidingWindow|fixedWindow|tokenBucket)|\b\w*(limiter|[Rr]atelimit)\w*\.(limit|consume|check)\s*\(/;
 /** Things that look like a limit but are not proven: a custom limiter function or a usage quota. REVIEW. */
 export const RATE_CUSTOM_RE = /\b\w*[Rr]ate_?[Ll]imit\w*\s*\(|\b\w*[Tt]hrottle\w*\s*\(|\b\w*(count|usage|used)\w*\s*>=?\s*[\w.[\]"']*(max|limit|quota)\w*/i;
 
@@ -144,7 +144,7 @@ function propName(p: Node): string {
 export function hasInputCheck(text: string): boolean {
   for (const m of text.matchAll(/\.length\s*(>|>=|<|<=)\s*([A-Za-z_$][\w$.]*|\d+)/g)) if (sizeLike(m[2])) return true;
   for (const m of text.matchAll(/\.(slice|substring)\(\s*0\s*,\s*([A-Za-z_$][\w$.]*|\d+)\s*\)/g)) if (sizeLike(m[2])) return true;
-  return /\.max\(\s*\d+|maxInputChars|content-length|\bmaxLength\b|truncate\w*\(/i.test(text);
+  return /\.max\(\s*\d+|maxInputChars|preflightTooBig\(|content-length|\bmaxLength\b|truncate\w*\(/i.test(text);
 }
 
 function sizeLike(v: string): boolean {
