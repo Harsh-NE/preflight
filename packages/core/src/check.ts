@@ -5,6 +5,7 @@ import { controlReachable, localControl, remoteControl, type ProxyControl } from
 import { startMockProxy, type MockProxy } from "./proxy/mock-proxy.ts";
 import { AppStartError, parseEnvFile, startApp, type RunningApp } from "./runner/app-runner.ts";
 import { probeRoute } from "./prove/probes.ts";
+import { provePointers } from "./prove/pointers.ts";
 import { modelPrice, PRICES } from "./pricing.ts";
 import type { CheckReport, ProbeResult, RouteReport } from "./types.ts";
 // The scanner (ts-morph + TypeScript, ~100 MB) and the AI review are loaded only when used, so a
@@ -66,17 +67,23 @@ export async function runCheck(opts: CheckOptions): Promise<CheckReport> {
     const { scanProject } = await import("./discover/scan.ts");
     scan = scanProject(project);
     log(`scanned ${scan.filesScanned} files in ${(scan.durationMs / 1000).toFixed(1)} s: ${scan.routes.filter((r) => r.probeable).length} AI routes`);
-    if (opts.ai?.provider === "local") {
+    if (opts.ai) {
+      // one contract (slm/spec.json) and one checker, whichever model answers
       const { localReview } = await import("./slm/review.ts");
-      const t = await localReview(scan, project, { model: opts.ai.model ?? "", host: opts.ai.host, log, proposalsFile: path.join(project, ".preflight", "rules.proposed.json") });
-      if (t.errors.length) log(`local model: ${t.errors[0].error}`);
+      const remote = opts.ai.provider !== "local";
+      const { geminiChat } = remote ? await import("./slm/gemini.ts") : { geminiChat: null };
+      const model = opts.ai.model ?? (remote ? (await import("./discover/ai-triage.ts")).DEFAULT_AI_MODEL : "");
+      const t = await localReview(scan, project, {
+        model,
+        host: opts.ai.host,
+        log,
+        remote,
+        chat: remote ? (m, msgs) => geminiChat!(m, msgs, { apiKey: opts.ai!.apiKey ?? "" }) : undefined,
+        proposalsFile: path.join(project, ".preflight", "rules.proposed.json"),
+      });
+      if (t.errors.length) log(`${remote ? "Gemini" : "local model"}: ${t.errors[0].error}`);
       scan.findings.push(...t.added);
-      aiInfo = { model: `local ${t.model}`, added: t.added.length, discarded: t.dropped.map((d) => ({ findingId: d.route, reason: d.reason })), tokens: t.tokens };
-    } else if (opts.ai) {
-      const { aiTriage, DEFAULT_AI_MODEL } = await import("./discover/ai-triage.ts");
-      const t = await aiTriage(scan, { apiKey: opts.ai.apiKey, model: opts.ai.model, cacheFile: path.join(project, ".preflight", "ai-cache.json"), log });
-      scan.findings.push(...t.added);
-      aiInfo = { model: opts.ai.model ?? DEFAULT_AI_MODEL, added: t.added.length, discarded: t.discarded, tokens: t.tokens };
+      aiInfo = { model: remote ? model : `local ${t.model}`, added: t.added.length, discarded: t.dropped.map((d) => ({ findingId: d.route, reason: d.reason })), tokens: t.tokens };
     }
     if (scan.blocksLiveTest) {
       errors.push("A real-looking API key is written in the code (see DISCOVER). Live attacks are blocked so no call can reach a real provider: remove and rotate the key, then run again.");
@@ -168,7 +175,12 @@ export async function runCheck(opts: CheckOptions): Promise<CheckReport> {
     for (const route of config.routes) {
       try {
         const report = await probeRoute({ appUrl, control, config, headers: opts.headers, log }, route);
-        if (scan) attachFindings(report, scan);
+        if (scan) {
+          attachFindings(report, scan);
+          const signedIn = Object.keys({ ...(opts.headers ?? {}), ...(route.headers ?? {}) }).some((h) => /^(cookie|authorization)$/i.test(h));
+          const t = provePointers(scan.findings, { route, report, payloadChars: config.probes.payloadChars, signedIn });
+          if (t.confirmed + t.refuted + t.untested) log(`${route.path}: AI pointers: ${t.confirmed} confirmed, ${t.refuted} refuted, ${t.untested} untested by the live attacks`);
+        }
         routes.push(report);
       } catch (e) {
         errors.push(`${route.path}: probing stopped: ${(e as Error).message}`);

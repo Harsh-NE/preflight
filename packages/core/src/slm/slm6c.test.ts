@@ -252,3 +252,79 @@ test("eval: a row that times out is scored as no answer and the run goes on", as
   assert.equal(r.overall.timeouts, 1);
   await assert.rejects(runEval(path.join(DATA, "test.jsonl"), { model: "down", limit: 2, chat: async () => Promise.reject(new OllamaError("Ollama is not running at 127.0.0.1:11434")) }), /not running/);
 });
+
+test("checker: a status code elsewhere in the slice is never a check's limit", () => {
+  const user = [
+    "Route: POST /api/chat",
+    "Paid calls:",
+    "- app/api/chat/route.ts:9 streamText (streaming)",
+    "",
+    "<slice>",
+    "=== app/api/chat/route.ts ===",
+    "4| export async function POST(req: Request) {",
+    "5|   const ip = req.headers.get(\"x-forwarded-for\") ?? \"\";",
+    "6|   if (!enforceRateLimit(ip)) {",
+    "7|     return Response.json({ error: \"Too many requests\" }, { status: 429 });",
+    "8|   }",
+    "9|   const result = streamText({ model, messages, maxOutputTokens: 300 });",
+    "10| }",
+    "</slice>",
+  ].join("\n");
+  const claim = (value: number) => JSON.stringify({ claims: [{ kind: "rate_limit", file: "app/api/chat/route.ts", line: 6, quote: "if (!enforceRateLimit(ip)) {", value }] });
+  const res = checkAnswer(claim(429), parseSliceView(user));
+  assert.equal(res.surviving.length, 0);
+  assert.equal(res.dropped[0].reason, "value_not_in_slice");
+  // a real number written elsewhere in the slice still counts
+  assert.equal(checkAnswer(claim(300), parseSliceView(user)).surviving.length, 1);
+});
+
+const sliceOf = (sinkLine: number, lines: string[]) =>
+  ["Route: POST /api/x", "Paid calls:", `- app/api/x/route.ts:${sinkLine} generateText (non-streaming)`, "", "<slice>", "=== app/api/x/route.ts ===", ...lines.map((l, i) => `${i + 1}| ${l}`), "</slice>"].join("\n");
+const one = (kind: string, line: number, quote: string, value: number | null) => JSON.stringify({ claims: [{ kind, file: "app/api/x/route.ts", line, quote, value }] });
+
+test("checker: an input check must act on the request, not the model's answer or stored data", () => {
+  const user = sliceOf(8, [
+    "function sanitize(raw: any) {",
+    "  const arr = Array.isArray(raw?.questions) ? raw.questions : [];",
+    "  return arr.slice(0, 8);",
+    "}",
+    "export async function POST(req: Request) {",
+    "  const { prompt } = await req.json();",
+    "  const text = prompt.slice(0, 4000);",
+    "  const result = await generateText({ model, prompt: text, maxOutputTokens: 500 });",
+    "  const { data: item } = await supabase.from('notes').select('*').single();",
+    "  const body = item.content.substring(0, 15000);",
+    "  return Response.json(sanitize(JSON.parse(result.text)));",
+    "}",
+  ]);
+  const v = parseSliceView(user);
+  // the request's own prompt: kept
+  assert.equal(checkAnswer(one("input_check", 7, "prompt.slice(0, 4000)", 4000), v).surviving.length, 1);
+  // a slice of the model's answer, reached through a helper's parameter: dropped
+  const ai = checkAnswer(one("input_check", 3, "arr.slice(0, 8)", 8), v);
+  assert.equal(ai.surviving.length, 0);
+  assert.equal(ai.dropped[0].reason, "not_request_input");
+  // stored content from the database: dropped
+  const stored = checkAnswer(one("input_check", 10, "item.content.substring(0, 15000)", 15000), v);
+  assert.equal(stored.dropped[0]?.reason, "not_request_input");
+});
+
+test("checker: a limit found elsewhere in the slice must be a named value, not any number", () => {
+  const user = sliceOf(9, [
+    "const DAILY = Number(process.env.AI_DAILY ?? 2000);",
+    "export async function POST(req: Request) {",
+    "  const gate = await canRun(req);",
+    "  if (!gate.allowed) {",
+    "    return NextResponse.json({ error: \"Daily limit reached\" },",
+    "      429,",
+    "    );",
+    "  }",
+    "  const out = await generateText({ model, prompt: (await req.text()).slice(0, 28) });",
+    "}",
+  ]);
+  const v = parseSliceView(user);
+  const claim = (value: number) => one("rate_limit", 4, "if (!gate.allowed) {", value);
+  assert.equal(checkAnswer(claim(28), v).dropped[0]?.reason, "value_unbound"); // .slice(0, 28)
+  assert.equal(checkAnswer(claim(429), v).dropped[0]?.reason, "value_unbound"); // a bare status argument
+  assert.equal(checkAnswer(claim(2000), v).surviving.length, 1); // bound to DAILY
+});

@@ -35,6 +35,63 @@ export function unifiedDiff(file: string, before: string, after: string, context
   return out.join("\n");
 }
 
+/**
+ * A patch `git apply` accepts: `diff --git` headers, full hunk ranges, line endings kept as the file
+ * has them (CRLF stays CRLF), "\\ No newline at end of file" where needed, and new files from /dev/null.
+ */
+export function gitPatch(file: string, before: string | null, after: string, context = 3): string {
+  const lines = (t: string) => {
+    if (t === "") return { l: [] as string[], eofNewline: true };
+    const l = t.split("\n");
+    const eofNewline = l[l.length - 1] === "";
+    if (eofNewline) l.pop();
+    return { l, eofNewline };
+  };
+  const A = lines(before ?? "");
+  const B = lines(after);
+  // a last line without a newline differs from the same text with one: mark it before comparing
+  const NOEOL = "\u0000noeol";
+  const a = A.l.map((x, k) => (k === A.l.length - 1 && !A.eofNewline ? x + NOEOL : x));
+  const b = B.l.map((x, k) => (k === B.l.length - 1 && !B.eofNewline ? x + NOEOL : x));
+  if (before !== null && before === after) return "";
+  const dp: number[][] = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  const ops: { t: " " | "-" | "+"; s: string; ai: number; bi: number }[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) ops.push({ t: " ", s: a[i], ai: i++, bi: j++ });
+    else if (i < a.length && (j >= b.length || dp[i + 1][j] >= dp[i][j + 1])) ops.push({ t: "-", s: a[i], ai: i++, bi: j });
+    else ops.push({ t: "+", s: b[j], ai: i, bi: j++ });
+  }
+  const out = [`diff --git a/${file} b/${file}`];
+  if (before === null) out.push("new file mode 100644", "--- /dev/null", `+++ b/${file}`);
+  else out.push(`--- a/${file}`, `+++ b/${file}`);
+  const changed = ops.flatMap((o, k) => (o.t === " " ? [] : [k]));
+  const groups: number[][] = [];
+  for (const k of changed) {
+    const g = groups[groups.length - 1];
+    if (g && k - g[g.length - 1] <= context * 2) g.push(k);
+    else groups.push([k]);
+  }
+  for (const g of groups) {
+    const from = Math.max(0, g[0] - context);
+    const to = Math.min(ops.length, g[g.length - 1] + context + 1);
+    const hunk = ops.slice(from, to);
+    const oldN = hunk.filter((o) => o.t !== "+").length;
+    const newN = hunk.filter((o) => o.t !== "-").length;
+    const oldStart = oldN ? hunk.find((o) => o.t !== "+")!.ai + 1 : hunk[0].ai;
+    const newStart = newN ? hunk.find((o) => o.t !== "-")!.bi + 1 : hunk[0].bi;
+    out.push(`@@ -${oldStart},${oldN} +${newStart},${newN} @@`);
+    for (const o of hunk) {
+      const noEol = o.s.endsWith(NOEOL);
+      out.push(`${o.t}${noEol ? o.s.slice(0, -NOEOL.length) : o.s}`);
+      if (noEol) out.push("\\ No newline at end of file");
+    }
+  }
+  return out.join("\n") + "\n";
+}
+
 export function renderFix(r: FixResult, opts: { color: boolean; dryRun: boolean; project: string }): string {
   const p = painter(opts.color);
   const { plan } = r;

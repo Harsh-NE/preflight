@@ -4,7 +4,7 @@ import { Command, Option } from "commander";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { aiTriage, reviewJson, ConfigError, DEFAULT_AI_MODEL, loadConfig, renderFix, renderReport, renderScan, renderUndo, renderVerify, runCheck, runFix, runUndo, runVerify, SafetyError, saveLastCheck, scanExitCode, scanProject, startMockProxy, VERSION } from "@preflight/core";
+import { reviewJson, ConfigError, DEFAULT_AI_MODEL, loadConfig, renderFix, renderReport, renderScan, renderUndo, renderVerify, runCheck, runFix, runUndo, runVerify, SafetyError, saveLastCheck, scanExitCode, scanProject, startMockProxy, VERSION } from "@preflight/core";
 
 const program = new Command();
 program.name("preflight").description("Crash-test your AI app's bill before you ship.").version(VERSION);
@@ -34,7 +34,7 @@ program
   .option("--model <name>", "model used for dollar figures (gpt-6-luna, gpt-4o-mini, gpt-4o)")
   .option("--allow-remote", "allow more than 50 requests to a host that is not this machine")
   .option("--no-scan", "skip the static scan (routes must be listed in the config)")
-  .option("--ai [provider]", "review what the static scan could not settle: local (Ollama on this machine, see `preflight model pull`) or gemini (needs GEMINI_API_KEY)")
+  .option("--ai [provider]", "AI review of what the static scan could not settle, checked by the live attacks: local (Ollama on this machine, see `preflight model pull`), gemini (needs GEMINI_API_KEY), or bare --ai to pick local if pulled, else gemini")
   .option("--ai-model <name>", "model for --ai (default: the pulled preflight-reviewer for local, " + DEFAULT_AI_MODEL + " for gemini)")
   .addOption(new Option("--guards <list>", "hosted demo only: guards to switch on, e.g. abort-signal,retry-cap").hideHelp())
   .option("--json", "print the report as JSON on stdout")
@@ -110,7 +110,7 @@ program
   .command("scan")
   .description("Read the code (never run it) and list AI routes and cost risks with file and line")
   .argument("[dir]", "project folder", ".")
-  .option("--ai [provider]", "review what the static scan could not settle: local (Ollama on this machine) or gemini (needs GEMINI_API_KEY)")
+  .option("--ai [provider]", "AI review of what the static scan could not settle: local (Ollama on this machine), gemini (needs GEMINI_API_KEY), or bare --ai to pick local if pulled, else gemini")
   .option("--ai-model <name>", "model for --ai (default: the pulled preflight-reviewer for local, " + DEFAULT_AI_MODEL + " for gemini)")
   .option("--ai-dry-run", "gemini: show what --ai would send, without sending anything")
   .option("--json", "print the result as JSON")
@@ -124,48 +124,61 @@ program
     } catch (e) {
       return fail(e);
     }
-    if (choice?.provider === "local") {
+    if (o.aiDryRun) {
+      // what --ai gemini would send: each route's slice (keys masked), nothing sent
+      const { sliceProject } = await import("@preflight/core/slm/slice");
+      const { maskSlice } = await import("@preflight/core/slm/gemini");
+      const { slices } = sliceProject(path.resolve(dir), { scan: result });
+      const sent = slices.map((s) => ({ findingId: s.route, files: [...new Set([...s.user.matchAll(/^=== (.+) ===$/gm)].map((m) => m[1]))], chars: maskSlice(s.user).length }));
+      ai = { model: o.aiModel ?? process.env.PREFLIGHT_AI_MODEL ?? DEFAULT_AI_MODEL, added: 0, discarded: [], tokens: { input: 0, output: 0 }, dryRun: true, sent };
+    } else if (choice) {
+      const remote = choice.provider === "gemini";
+      if (remote && !choice.apiKey) {
+        process.stderr.write("preflight: --ai gemini needs GEMINI_API_KEY in the environment (or use --ai-dry-run to see what would be sent).\n");
+        process.exitCode = 2;
+        return;
+      }
       try {
         const { localReview } = await import("@preflight/core/slm/review");
+        const { geminiChat } = await import("@preflight/core/slm/gemini");
         const t = await localReview(result, path.resolve(dir), {
           model: choice.model!,
+          remote,
+          chat: remote ? (m, msgs) => geminiChat(m, msgs, { apiKey: choice!.apiKey! }) : undefined,
           log: (m) => process.stderr.write(`· ${m}\n`),
           proposalsFile: path.join(path.resolve(dir), ".preflight", "rules.proposed.json"),
         });
-        if (t.errors.length) process.stderr.write(`preflight: local model: ${t.errors[0].error}\n`);
+        if (t.errors.length) process.stderr.write(`preflight: ${remote ? "Gemini" : "local model"}: ${t.errors[0].error}\n`);
         result.findings.push(...t.added);
-        ai = { model: `local ${t.model}`, added: t.added.length, discarded: t.dropped.map((d) => ({ findingId: d.route, reason: d.reason })), tokens: t.tokens };
+        ai = { model: remote ? choice.model! : `local ${t.model}`, added: t.added.length, discarded: t.dropped.map((d) => ({ findingId: d.route, reason: d.reason })), tokens: t.tokens };
         if (t.proposals.length) process.stderr.write(`· ${t.proposals.length} proposed rule${t.proposals.length === 1 ? "" : "s"} written to .preflight/rules.proposed.json (review before adding)\n`);
       } catch (e) {
         return fail(e);
       }
-    } else if (o.ai || o.aiDryRun) {
-      if (!o.aiDryRun && !process.env.GEMINI_API_KEY) {
-        process.stderr.write("preflight: --ai needs GEMINI_API_KEY in the environment (or use --ai-dry-run to see what would be sent).\n");
-        process.exitCode = 2;
-        return;
-      }
-      const t = await aiTriage(result, {
-        apiKey: process.env.GEMINI_API_KEY,
-        model: o.aiModel ?? process.env.PREFLIGHT_AI_MODEL ?? DEFAULT_AI_MODEL,
-        dryRun: Boolean(o.aiDryRun),
-        cacheFile: path.join(path.resolve(dir), ".preflight", "ai-cache.json"),
-        log: (m) => process.stderr.write(`· ${m}\n`),
-      });
-      result.findings.push(...t.added);
-      ai = { model: o.aiModel ?? process.env.PREFLIGHT_AI_MODEL ?? DEFAULT_AI_MODEL, added: t.added.length, discarded: t.discarded, tokens: t.tokens, dryRun: t.dryRun, sent: t.sent };
     }
     if (o.json) process.stdout.write(JSON.stringify({ ...result, ai }, null, 2) + "\n");
     else process.stdout.write(renderScan(result, { color: o.color && process.stdout.isTTY, ai }));
     process.exitCode = scanExitCode(result);
   });
 
-/** --ai, --ai gemini or --ai local, with the model to use. */
-function aiChoice(o: { ai?: boolean | string; aiModel?: string }): { provider: "gemini" | "local"; apiKey?: string; model?: string } | undefined {
-  if (!o.ai) return undefined;
-  const provider = o.ai === true || o.ai === "gemini" ? "gemini" : o.ai === "local" ? "local" : null;
-  if (!provider) throw new ConfigError(`--ai must be local or gemini, not "${o.ai}"`);
-  if (provider === "gemini") return { provider, apiKey: process.env.GEMINI_API_KEY, model: o.aiModel ?? process.env.PREFLIGHT_AI_MODEL ?? DEFAULT_AI_MODEL };
+/**
+ * --ai local | gemini | off, or --ai alone (auto: the pulled local model if there is one, else Gemini
+ * when GEMINI_API_KEY is set). Either way the model only adds REVIEW pointers, which the checker and
+ * the live attacks then confirm or refute; fixes and PASS/FAIL never come from it.
+ */
+function aiChoice(o: { ai?: boolean | string; aiModel?: string; aiDryRun?: boolean }): { provider: "gemini" | "local"; apiKey?: string; model?: string } | undefined {
+  if (!o.ai || o.ai === "off" || o.ai === "none") return undefined;
+  let provider: "gemini" | "local" | null = o.ai === "gemini" ? "gemini" : o.ai === "local" ? "local" : null;
+  if (o.ai === true || o.ai === "auto") {
+    if (o.aiModel || installedLocalModel()) provider = "local";
+    else if (process.env.GEMINI_API_KEY) provider = "gemini";
+    else throw new ConfigError("--ai needs a model: run `preflight model pull` for the local one (code stays on this machine), or set GEMINI_API_KEY to use Gemini");
+  }
+  if (!provider) throw new ConfigError(`--ai must be local, gemini, auto or off, not "${o.ai}"`);
+  if (provider === "gemini") {
+    if (!process.env.GEMINI_API_KEY && !o.aiDryRun) throw new ConfigError("--ai gemini needs GEMINI_API_KEY in the environment (export it; never put it in a file you commit)");
+    return { provider, apiKey: process.env.GEMINI_API_KEY, model: o.aiModel ?? process.env.PREFLIGHT_AI_MODEL ?? DEFAULT_AI_MODEL };
+  }
   const model = o.aiModel ?? installedLocalModel();
   if (!model) throw new ConfigError("--ai local needs the model: run `preflight model pull` first (or pass --ai-model <ollama tag>)");
   return { provider, model };

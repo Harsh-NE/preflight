@@ -105,12 +105,12 @@
 
   <details id="logbox"><summary>Live log</summary><pre class="log" id="log"></pre></details>
 
-  <h2>The fix, exactly as Preflight wrote it</h2>
-  <p class="muted">When this container was built, <code>preflight fix</code> ran on StudyBuddy using the evidence of a real <code>preflight check</code>. The routes attacked in the "after" column run this code, unchanged.</p>
-  <div class="card" id="fixes"><span class="muted">Loading…</span></div>
+  <h2 class="demo-only">The fix, exactly as Preflight wrote it</h2>
+  <p class="muted demo-only">When this container was built, <code>preflight fix</code> ran on StudyBuddy using the evidence of a real <code>preflight check</code>. The routes attacked in the "after" column run this code, unchanged.</p>
+  <div class="card demo-only" id="fixes"><span class="muted">Loading…</span></div>
 
-  <h2>Scan your own repository</h2>
-  <p class="muted" id="scanintro">Paste a public GitHub URL for a scan-only report: AI routes and risky lines with file and line. The code is read, never installed or run, and deleted right after.</p>
+  <h2 id="scanhead">Scan your own repository</h2>
+  <p class="muted" id="scanintro">Paste a public GitHub URL. Preflight reads the code (never installs or runs it, and deletes it right after), finds the AI routes and risky lines, <span id="ailine">asks an AI model where the protections are (each answer checked against the code by Preflight's own rules),</span> and gives you the exact patch <code>preflight fix</code> would write.</p>
   <form class="row" id="scanform">
     <input type="url" id="repo" placeholder="https://github.com/owner/repo" required>
     <button class="secondary" id="scanbtn">Scan</button>
@@ -119,8 +119,8 @@
   <div class="card hidden" id="scanout"></div>
   <div id="examples"></div>
 
-  <h2>What is real here</h2>
-  <ul class="facts">
+  <h2 class="demo-only">What is real here</h2>
+  <ul class="facts demo-only">
     <li><b>Real app, real HTTP:</b> <a href="/">StudyBuddy</a> is a real Next.js app with deliberately unsafe AI routes. The bots send real requests to it.</li>
     <li><b>$0 AI:</b> the app's AI calls go to Preflight's mock provider, which speaks OpenAI's API and counts every token.</li>
     <li><b>Dollar figures</b> use the prices of the model named under the verdict, from a dated price table, with the formula shown.</li>
@@ -230,20 +230,65 @@ fetch("/fixes.json").then((r) => r.json()).then((f) => {
   $("fixes").innerHTML = parts.join("") + diffs.join("");
 }).catch(() => { $("fixes").innerHTML = '<span class="muted">Could not load the fix.</span>'; });
 
+const VERDICT = { confirmed: ["pass", "CONFIRMED"], refuted: ["fail", "REFUTED"], untested: ["warn", "UNTESTED"] };
+const kindText = (c) => c ? c.kind.replace(/_/g, " ") + (c.value !== null && c.value !== undefined ? " " + Number(c.value).toLocaleString("en-US") : "") : "pointer";
+function diffHtml(text) {
+  const cls = (l) => (/^(diff --git|--- |\+\+\+ |new file mode|@@|\\ No newline)/.test(l) ? "h" : l.startsWith("+") ? "a" : l.startsWith("-") ? "d" : "");
+  return `<pre class="diff">${text.split("\n").map((l) => `<span class="${cls(l)}">${esc(l) || " "}</span>`).join("")}</pre>`;
+}
 function scanHtml(r) {
     const ai = r.routes.filter((x) => x.probeable);
-    const counts = r.findings.reduce((a, f) => ((a[f.severity] = (a[f.severity] ?? 0) + 1), a), {});
-    return (
-      `<p><b>${esc(r.repo)}</b>: ${r.filesScanned} files, ${r.routes.length} routes, <b>${ai.length} reach a paid AI call</b> <span class="muted">(${(r.durationMs / 1000).toFixed(1)} s)</span></p>` +
+    const statics = r.findings.filter((f) => f.source !== "ai");
+    const pointers = r.findings.filter((f) => f.source === "ai");
+    const counts = statics.reduce((a, f) => ((a[f.severity] = (a[f.severity] ?? 0) + 1), a), {});
+    let html =
+      `<p><b>${esc(r.repo)}</b>: ${r.filesScanned} files, ${r.routes.length} routes, <b>${ai.length} ${ai.length === 1 ? "reaches" : "reach"} a paid AI call</b> <span class="muted">(${(r.durationMs / 1000).toFixed(1)} s)</span></p>` +
       `<p>${["critical", "fail", "warn", "review"].filter((k) => counts[k]).map((k) => `<span class="chip ${k === "critical" || k === "fail" ? "fail" : "warn"}">${counts[k]} ${k.toUpperCase()}</span>`).join(" ") || '<span class="chip pass">nothing flagged</span>'}</p>` +
       ai.map((x) => `<div class="file">${esc(x.path)} <span class="muted">→ ${esc(x.sinks.join(", "))}</span></div>${x.context.map((c) => `<div class="ev">context: ${esc(c)}</div>`).join("")}`).join("") +
-      `<div class="scroll"><table><tbody>${r.findings.map((f) => `<tr><td><span class="chip ${f.severity === "critical" || f.severity === "fail" ? "fail" : "warn"}">${f.severity.toUpperCase()}</span></td><td><span class="file">${esc(f.file)}:${f.line}</span><span class="ev">${esc(f.message)}</span></td></tr>`).join("")}</tbody></table></div>` +
-      `<p class="muted" style="margin-top:10px">A static scan shows where to look; <code>preflight check</code> proves each finding with live requests. REVIEW means it could not prove either way.</p>`
-    );
+      `<div class="scroll"><table><tbody>${statics.map((f) => `<tr><td><span class="chip ${f.severity === "critical" || f.severity === "fail" ? "fail" : "warn"}">${f.severity.toUpperCase()}</span></td><td><span class="file">${esc(f.file)}:${f.line}</span><span class="ev">${esc(f.message)}</span></td></tr>`).join("")}</tbody></table></div>`;
+    if (r.ai) {
+      html += `<h3 style="font-size:15px;margin:16px 0 6px">AI review <span class="muted" style="font-weight:400">(${esc(r.ai.model)}, ${r.ai.slices} route${r.ai.slices === 1 ? "" : "s"})</span></h3>` +
+        (r.ai.errors?.length && !r.ai.kept && !r.ai.dropped
+          ? `<p class="warn">The AI review is unavailable right now (${esc(r.ai.errors[0])}). Everything else on this page is deterministic and complete.</p>`
+          : `<p class="muted">${r.ai.kept} pointer${r.ai.kept === 1 ? "" : "s"} kept, ${r.ai.dropped} answer${r.ai.dropped === 1 ? "" : "s"} thrown out by Preflight's checker (wrong line, wrong quote, not that kind of code, or acting on data that is not the request). A pointer is never a PASS.</p>`) +
+        (pointers.length ? `<div class="scroll"><table><tbody>${pointers.map((f) => { const v = VERDICT[f.proof?.verdict] ?? ["warn", "REVIEW"]; return `<tr><td><span class="chip ${v[0]}">${v[1]}</span></td><td><span class="file">${esc(f.file)}:${f.line}</span> ${esc(kindText(f.claim))}${f.route ? ` <span class="muted">on ${esc(f.route)}</span>` : ""}<span class="ev">${esc(f.proof?.evidence ?? "")}</span></td></tr>`; }).join("")}</tbody></table></div>` : "");
+    }
+    if (r.fix) {
+      const n = r.fix.changes.length;
+      html += `<h3 style="font-size:15px;margin:16px 0 6px">The fix <span class="muted" style="font-weight:400">(deterministic: the same code <code>preflight fix</code> writes, no AI)</span></h3>`;
+      if (n) {
+        html += r.fix.changes.map((c) => `<div class="change"><div class="file">${esc(c.file)}</div><div><b>${esc(c.title)}</b></div></div>`).join("") +
+          `<p style="margin-top:10px"><button class="secondary" type="button" data-patch="${esc(r.repo)}">Download preflight.patch</button> <span class="muted">apply it with <code>git apply</code>, prove it with <code>preflight check</code></span></p>` +
+          `<details><summary>Show the patch</summary>${diffHtml(r.fix.patch)}</details>`;
+      } else html += `<p class="muted">Nothing to change automatically.</p>`;
+      for (const m of r.fix.manual ?? []) html += `<div class="change"><div class="file">${esc(m.file)}:${m.line}</div><div><b class="warn">manual: ${esc(m.message)}</b></div></div>`;
+    }
+    return html + `<p class="muted" style="margin-top:10px">The website only reads code. <code>preflight check</code> on your machine attacks the routes against the $0 mock, proves each finding, and confirms or refutes each AI pointer.</p>`;
 }
+let lastScan = null;
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-patch]");
+  if (!b || !lastScan?.fix) return;
+  const url = URL.createObjectURL(new Blob([lastScan.fix.patch], { type: "text/x-diff" }));
+  const a = Object.assign(document.createElement("a"), { href: url, download: "preflight.patch" });
+  document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+});
 
 fetch("/api/run/status").then((r) => r.json()).then((st) => {
+  if (!st.scanAi) $("ailine").textContent = "";
+  if (st.scanOnly) {
+    for (const id of ["go", "status", "results", "logbox"]) $(id)?.classList.add("hidden");
+    for (const el of document.querySelectorAll(".demo-only")) el.classList.add("hidden");
+    document.querySelector("section.card").classList.add("hidden");
+    document.querySelector(".lede").innerHTML = `Paste a public GitHub repo: Preflight reads its AI routes, finds what can run up a bill, and gives you the fix.${st.demoUrl ? ` To watch the live attack, fix and re-test, open the <a href="${esc(st.demoUrl)}">demo</a>.` : ""}`;
+    $("scanhead").scrollIntoView();
+  }
   if (st.repoScan) return;
+  if (st.scanUrl) {
+    $("scanform").classList.add("hidden");
+    $("scanintro").innerHTML = `Paste a public GitHub repo at <a href="${esc(st.scanUrl)}"><b>${esc(st.scanUrl.replace(/^https?:\/\//, ""))}</b></a>: it reads the AI routes, ${st.scanAi === false ? "" : "asks an AI model where the protections are (checked by Preflight's own rules), "}and gives you the patch <code>preflight fix</code> would write. Scans run on their own server so this demo keeps its memory. Or scan on your machine with <code>pnpm preflight scan &lt;dir&gt;</code>. Two public repos, scanned with the same code:`;
+    return;
+  }
   $("scanform").classList.add("hidden");
   $("scanintro").innerHTML = 'The live scan is switched off on this small demo server (scanning loads a whole TypeScript compiler). Scan any repo on your machine with <code>pnpm preflight scan &lt;dir&gt;</code>. Here are two public repos, scanned with the same code:';
 }).catch(() => {});
@@ -261,7 +306,8 @@ $("scanform").onsubmit = (ev) => {
   s.addEventListener("log", (e) => ($("scanstatus").textContent = JSON.parse(e.data).msg + "…"));
   s.addEventListener("queue", (e) => { const d = JSON.parse(e.data); if (d.position > 0) $("scanstatus").textContent = `Waiting: number ${d.position} in line behind an attack run (one job at a time keeps the demo inside its memory).`; });
   s.addEventListener("result", (e) => {
-    $("scanout").innerHTML = scanHtml(JSON.parse(e.data));
+    lastScan = JSON.parse(e.data);
+    $("scanout").innerHTML = scanHtml(lastScan);
     $("scanout").classList.remove("hidden");
     end("Done. The copy of the code has been deleted.");
   });

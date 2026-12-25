@@ -10,12 +10,13 @@
     "./slm/review": "./src/slm/review.ts",
     "./slm/model": "./src/slm/model.ts",
     "./slm/eval": "./src/slm/eval.ts",
-    "./slm/checker": "./src/slm/checker.ts"
+    "./slm/checker": "./src/slm/checker.ts",
+    "./slm/gemini": "./src/slm/gemini.ts"
   },
   "scripts": {
     "proxy": "tsx src/proxy/server.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "tsx --test src/proxy/*.test.ts src/discover/*.test.ts src/fix/*.test.ts src/slm/*.test.ts",
+    "test": "tsx --test src/proxy/*.test.ts src/discover/*.test.ts src/fix/*.test.ts src/slm/*.test.ts src/prove/*.test.ts",
     "dataset": "tsx src/slm/build-dataset.ts"
   },
   "dependencies": {

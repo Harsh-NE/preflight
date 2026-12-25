@@ -6,6 +6,7 @@ import { exec } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { parseCliJson, problemsFrom, summaryOf, type Problem } from "./results";
 import { applyAll, blockState, changeEdited, findLine, removedHint, revertEdits, scmLabel, shift, type PlanChange, type ReviewPlan, type Segment } from "./model";
 
 type State = "pending" | "accepted" | "declined";
@@ -60,10 +61,24 @@ const manualLine = vscode.window.createTextEditorDecorationType({
   overviewRulerLane: vscode.OverviewRulerLane.Right,
 });
 
+let secrets: vscode.SecretStorage | null = null;
+const problems = vscode.languages.createDiagnosticCollection("preflight");
+const output = vscode.window.createOutputChannel("Preflight");
+
 export function activate(ctx: vscode.ExtensionContext) {
   const tree = new ChangesTree();
   const scm = new ReviewScm();
+  secrets = ctx.secrets;
   ctx.subscriptions.push(
+    problems,
+    output,
+    vscode.commands.registerCommand("preflight.check", () => runAttacks("check").catch(showError)),
+    vscode.commands.registerCommand("preflight.scan", () => runAttacks("scan").catch(showError)),
+    vscode.commands.registerCommand("preflight.setGeminiKey", () => setGeminiKey().catch(showError)),
+    vscode.commands.registerCommand("preflight.clearGeminiKey", async () => {
+      await ctx.secrets.delete("preflight.geminiApiKey");
+      vscode.window.showInformationMessage("Preflight: Gemini API key removed from VS Code's secret storage.");
+    }),
     scm,
     vscode.window.registerTreeDataProvider("preflight.changes", tree),
     vscode.languages.registerCodeLensProvider({ scheme: "file" }, new Lenses()),
@@ -91,6 +106,89 @@ export function activate(ctx: vscode.ExtensionContext) {
 }
 
 export function deactivate() {}
+
+// ---------------- check / scan: results in the Problems panel ----------------
+
+/** The --ai flags for the provider chosen in Settings, and the environment the CLI needs for it. */
+async function aiFlags(): Promise<{ flags: string; env: Record<string, string>; label: string }> {
+  const cfg = vscode.workspace.getConfiguration("preflight");
+  const ai = cfg.get<string>("ai") ?? "off";
+  const model = cfg.get<string>("aiModel") ?? "";
+  const m = model ? ` --ai-model ${quote(model)}` : "";
+  if (ai === "local") return { flags: ` --ai local${m}`, env: {}, label: "local model" };
+  if (ai === "gemini") {
+    const key = (await secrets?.get("preflight.geminiApiKey")) ?? process.env.GEMINI_API_KEY ?? "";
+    if (!key) {
+      const pick = await vscode.window.showWarningMessage("Preflight: the AI review is set to Gemini, but no API key is stored.", "Set Gemini API key", "Run without AI");
+      if (pick === "Set Gemini API key") {
+        await setGeminiKey();
+        return aiFlags();
+      }
+      return { flags: "", env: {}, label: "no AI" };
+    }
+    // the key goes to the CLI process's environment only: never on the command line or in a file
+    return { flags: ` --ai gemini${m}`, env: { GEMINI_API_KEY: key }, label: "Gemini" };
+  }
+  return { flags: "", env: {}, label: "no AI" };
+}
+
+async function setGeminiKey() {
+  const key = await vscode.window.showInputBox({ prompt: "Gemini API key for Preflight's AI review (kept in VS Code's secret storage)", password: true, ignoreFocusOut: true });
+  if (!key) return;
+  await secrets?.store("preflight.geminiApiKey", key.trim());
+  vscode.window.showInformationMessage("Preflight: Gemini API key stored. Set preflight.ai to gemini to use it.");
+}
+
+async function runAttacks(kind: "check" | "scan") {
+  const folder = vscode.workspace.workspaceFolders?.[0];
+  if (!folder) throw new Error("Open the project folder first.");
+  const picked = await pickProject(folder.uri.fsPath);
+  if (picked === undefined) return;
+  const projectAbs = path.resolve(folder.uri.fsPath, picked);
+  const { cli, root } = cliCommand(projectAbs, folder.uri.fsPath);
+  const projectArg = (path.relative(root, projectAbs) || ".").split(path.sep).join("/");
+  if (!(await saveIfDirty())) return;
+  const ai = await aiFlags();
+  const app = vscode.workspace.getConfiguration("preflight").get<string>("appCommand") || "npm run dev";
+  const cmd =
+    kind === "check"
+      ? `${cli} check --project ${quote(projectArg)} --cmd ${quote(app)} --json${ai.flags}`
+      : `${cli} scan ${quote(projectArg)} --json${ai.flags}`;
+  output.appendLine(`$ ${cmd}`);
+  const title = kind === "check" ? `Preflight: starting your app and attacking it against the $0 mock (${ai.label})…` : `Preflight: scanning (${ai.label})…`;
+  const report = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title }, () => runReport(cmd, root, ai.env));
+  showProblems(projectAbs, problemsFrom(report as never));
+  const summary = summaryOf(report as never);
+  output.appendLine(summary);
+  const pick = await vscode.window.showInformationMessage(`Preflight ${kind}: ${summary}. Details are in the Problems panel.`, "Open Problems", ...(kind === "check" ? ["Fix with review"] : []));
+  if (pick === "Open Problems") vscode.commands.executeCommand("workbench.actions.view.problems");
+  if (pick === "Fix with review") vscode.commands.executeCommand("preflight.review");
+}
+
+function runReport(cmd: string, cwd: string, env: Record<string, string>): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    exec(cmd, { cwd, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, ...env, FORCE_COLOR: "0" } }, (err, stdout, stderr) => {
+      for (const l of stderr.split(/\r?\n/).filter(Boolean)) output.appendLine(l);
+      const r = parseCliJson(stdout);
+      if (r) return resolve(r); // exit code 1 means "something failed": the report is still the answer
+      reject(new Error(`Preflight CLI failed: ${(stderr || err?.message || stdout).trim().split("\n").slice(-4).join(" ")}`));
+    });
+  });
+}
+
+function showProblems(projectAbs: string, list: Problem[]) {
+  problems.clear();
+  const by = new Map<string, vscode.Diagnostic[]>();
+  const LEVEL = { error: vscode.DiagnosticSeverity.Error, warning: vscode.DiagnosticSeverity.Warning, info: vscode.DiagnosticSeverity.Information, hint: vscode.DiagnosticSeverity.Hint };
+  for (const p of list) {
+    const file = path.resolve(projectAbs, p.file);
+    const line = Math.max(0, p.line - 1);
+    const d = new vscode.Diagnostic(new vscode.Range(line, 0, line, 500), p.message, LEVEL[p.level]);
+    d.source = p.source === "attack" ? "Preflight (live attack)" : p.source === "ai" ? "Preflight (AI pointer)" : "Preflight (scan)";
+    by.set(file, [...(by.get(file) ?? []), d]);
+  }
+  for (const [file, ds] of by) problems.set(vscode.Uri.file(file), ds);
+}
 
 // ---------------- starting a review ----------------
 

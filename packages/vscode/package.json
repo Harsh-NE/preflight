@@ -1,7 +1,7 @@
 {
   "name": "preflight-vscode",
   "displayName": "Preflight: fix with review",
-  "description": "Review Preflight's cost-safety fixes like a Git change list: each change backed by a live attack, with \u2713 / \u2717 in Source Control and inline. Edit any change before you accept it.",
+  "description": "Attack your Next.js AI routes against a $0 mock and see what fails in the Problems panel, with AI pointers confirmed or refuted by the attacks. Review the deterministic fixes like a Git change list: \u2713 / \u2717 in Source Control and inline, editable before you accept.",
   "version": "0.1.0",
   "publisher": "preflight-genhacks",
   "private": true,
@@ -17,7 +17,10 @@
   "main": "./out/extension.js",
   "activationEvents": [
     "onView:preflight.changes",
-    "onCommand:preflight.review"
+    "onCommand:preflight.review",
+    "onCommand:preflight.check",
+    "onCommand:preflight.scan",
+    "onCommand:preflight.setGeminiKey"
   ],
   "repository": {
     "type": "git",
@@ -26,7 +29,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "tsx --test src/model.test.ts",
+    "test": "tsx --test src/model.test.ts src/results.test.ts",
     "package": "pnpm build && vsce package --no-dependencies --allow-missing-repository -o preflight-vscode.vsix"
   },
   "contributes": {
@@ -69,6 +72,27 @@
       {
         "command": "preflight.openManual",
         "title": "Open"
+      },
+      {
+        "command": "preflight.check",
+        "title": "Check this app (live attacks, $0 mock)",
+        "category": "Preflight",
+        "icon": "$(play)"
+      },
+      {
+        "command": "preflight.scan",
+        "title": "Scan the code (no attacks)",
+        "category": "Preflight"
+      },
+      {
+        "command": "preflight.setGeminiKey",
+        "title": "Set Gemini API key",
+        "category": "Preflight"
+      },
+      {
+        "command": "preflight.clearGeminiKey",
+        "title": "Remove Gemini API key",
+        "category": "Preflight"
       }
     ],
     "viewsContainers": {
@@ -96,6 +120,11 @@
     ],
     "menus": {
       "view/title": [
+        {
+          "command": "preflight.check",
+          "when": "view == preflight.changes",
+          "group": "navigation@0"
+        },
         {
           "command": "preflight.review",
           "when": "view == preflight.changes",
@@ -239,6 +268,31 @@
             "One shared lib/preflight-guard.ts and withPreflight() around each handler."
           ],
           "description": "How Preflight writes its request guard."
+        },
+        "preflight.ai": {
+          "type": "string",
+          "enum": [
+            "off",
+            "local",
+            "gemini"
+          ],
+          "default": "off",
+          "enumDescriptions": [
+            "No AI review: the static scan and the live attacks only.",
+            "The fine-tuned reviewer in Ollama on this machine (`preflight model pull`). Your code never leaves the computer.",
+            "Gemini over its API (set the key with Preflight: Set Gemini API key). Slices of your code are sent to Google."
+          ],
+          "description": "AI review of what the static scan cannot settle. Every pointer it keeps is checked against the code and then confirmed or refuted by the live attacks; it never writes fixes or decides PASS/FAIL."
+        },
+        "preflight.aiModel": {
+          "type": "string",
+          "default": "",
+          "description": "Model for the AI review (default: the pulled preflight-reviewer for local, Preflight's default for Gemini)."
+        },
+        "preflight.appCommand": {
+          "type": "string",
+          "default": "",
+          "description": "Command that starts your app for Check this app (default: npm run dev). Preflight points its AI SDKs at the $0 mock provider."
         }
       }
     },

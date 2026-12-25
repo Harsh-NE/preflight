@@ -23,8 +23,26 @@ const CORE_DIR = path.dirname(CORE);
 // Scanning any repo loads TypeScript's compiler (~230 MB) in a child process: too much next to the
 // app and the runner on a 512 MB host. Off unless REPO_SCAN=1 (e.g. on a 2 GB plan), and even then
 // refused when the container lacks the headroom. The page shows precomputed example scans instead.
-const REPO_SCAN = process.env.REPO_SCAN === "1";
-const SCAN_HEADROOM_MB = 300;
+const REPO_SCAN = process.env.REPO_SCAN === "1" || process.env.SCAN_ONLY === "1";
+// SCAN_ONLY=1: a second deployment that only scans repos (no StudyBuddy beside it, so a 512 MB plan has room).
+const SCAN_ONLY = process.env.SCAN_ONLY === "1";
+const DEMO_URL = process.env.DEMO_URL ?? "";
+// on the demo deployment: where the scan-only deployment answers, so the page can send visitors there
+const SCAN_URL = process.env.SCAN_URL ?? "";
+const SCAN_HEADROOM_MB = Number(process.env.SCAN_HEADROOM_MB ?? 280); // a scan peaked at ~240 MB on a real repo
+// AI review of scanned repos goes to Gemini with the server's key: capped per day so nobody can run up its bill.
+const SCAN_AI_DAILY = Number(process.env.SCAN_AI_DAILY ?? 100);
+let aiDay = "";
+let aiUsed = 0;
+/** Network settings a child may need (a proxy, its CA), and nothing else from this process's environment. */
+const netEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k, v]) => v && /^(https?_proxy|no_proxy|NODE_EXTRA_CA_CERTS|SSL_CERT_FILE|GIT_SSL_CAINFO)$/i.test(k))) as Record<string, string>;
+function takeAiBudget(): boolean {
+  const day = new Date().toISOString().slice(0, 10);
+  if (day !== aiDay) [aiDay, aiUsed] = [day, 0];
+  if (!process.env.GEMINI_API_KEY || aiUsed >= SCAN_AI_DAILY) return false;
+  aiUsed++;
+  return true;
+}
 const examples = fs.existsSync(path.join(here, "evidence", "scans"))
   ? fs.readdirSync(path.join(here, "evidence", "scans")).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(fs.readFileSync(path.join(here, "evidence", "scans", f), "utf8")))
   : [];
@@ -133,10 +151,16 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://x");
   try {
     if (url.pathname === "/run" || url.pathname === "/run/") return send(res, 200, page, "text/html; charset=utf-8");
+    if (SCAN_ONLY && url.pathname === "/api/health") return send(res, 200, '{"ok":true,"mode":"scan-only"}', "application/json");
+    if (SCAN_ONLY && url.pathname === "/") {
+      res.writeHead(302, { location: "/run" });
+      return void res.end();
+    }
+    if (SCAN_ONLY && url.pathname === "/api/run/stream") return send(res, 404, JSON.stringify({ error: "attacks run on the main demo" }), "application/json");
     if (url.pathname === "/fixes.json") return send(res, 200, fixesJson, "application/json");
     if (url.pathname === "/api/run/stream") return await runStream(req, res, url);
     if (url.pathname === "/api/scan-repo") return await scanRepo(req, res, url);
-    if (url.pathname === "/api/run/status") return send(res, 200, JSON.stringify({ queued: queue.length, running: queue.busy, repoScan: REPO_SCAN }), "application/json");
+    if (url.pathname === "/api/run/status") return send(res, 200, JSON.stringify({ queued: queue.length, running: queue.busy, repoScan: REPO_SCAN, scanOnly: SCAN_ONLY, demoUrl: DEMO_URL, scanUrl: SCAN_URL, scanAi: Boolean(process.env.GEMINI_API_KEY) && aiUsed < SCAN_AI_DAILY }), "application/json");
     if (url.pathname === "/api/scan-examples") return send(res, 200, JSON.stringify(examples), "application/json");
     return pass(req, res);
   } catch (e) {
@@ -208,10 +232,14 @@ async function scanJob(job: Job, owner: string, repo: string) {
     if (info?.size && info.size > 60_000) return void emit("error", { message: `That repository is ${Math.round(info.size / 1000)} MB; the hosted scan takes up to 60 MB. Run \`preflight scan\` locally instead.` });
     if (job.aborted) return;
     emit("log", { msg: "cloning (latest commit only)" });
-    await run("git", ["clone", "--depth", "1", "--single-branch", "--no-tags", `https://github.com/${owner}/${repo}.git`, dir], 25_000, { GIT_TERMINAL_PROMPT: "0", GIT_LFS_SKIP_SMUDGE: "1" });
+    // core.symlinks=false: a link in the repo becomes a small text file, so it cannot point the scanner at this server's files
+    await run("git", ["-c", "core.symlinks=false", "-c", "protocol.file.allow=never", "clone", "--depth", "1", "--single-branch", "--no-tags", `https://github.com/${owner}/${repo}.git`, dir], 25_000, { ...netEnv(), PATH: process.env.PATH ?? "", HOME: os.tmpdir(), GIT_TERMINAL_PROMPT: "0", GIT_LFS_SKIP_SMUDGE: "1", GIT_CONFIG_NOSYSTEM: "1" }, true);
     if (job.aborted) return;
-    emit("log", { msg: "reading the code (nothing is installed or run)" });
-    const out = await run(process.execPath, ["--max-old-space-size=192", "--experimental-strip-types", "--no-warnings", path.join(here, "scan-worker.ts"), dir], 40_000, { PREFLIGHT_CORE: CORE });
+    const useAi = takeAiBudget();
+    emit("log", { msg: useAi ? "reading the code (nothing is installed or run); route slices go to Gemini for review, then through Preflight's checker" : "reading the code (nothing is installed or run)" });
+    // the worker gets only what it needs: never the control secret, and the AI key only when the budget allows
+    const childEnv = { ...netEnv(), PATH: process.env.PATH ?? "", HOME: os.tmpdir(), PREFLIGHT_CORE: CORE, SCAN_AI: useAi ? "gemini" : "", GEMINI_API_KEY: useAi ? process.env.GEMINI_API_KEY ?? "" : "", PREFLIGHT_AI_MODEL: process.env.PREFLIGHT_AI_MODEL ?? "" };
+    const out = await run(process.execPath, ["--max-old-space-size=224", "--experimental-strip-types", "--no-warnings", path.join(here, "scan-worker.ts"), dir], useAi ? 150_000 : 40_000, childEnv, true);
     emit("result", { repo: `${owner}/${repo}`, ...JSON.parse(out) });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -238,9 +266,9 @@ function done(emit: (e: string, d: unknown) => void, res: http.ServerResponse, e
   res.end();
 }
 
-function run(cmd: string, args: string[], timeoutMs: number, env: Record<string, string> = {}): Promise<string> {
+function run(cmd: string, args: string[], timeoutMs: number, env: Record<string, string> = {}, onlyEnv = false): Promise<string> {
   return new Promise((resolve, reject) => {
-    const p = spawn(cmd, args, { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+    const p = spawn(cmd, args, { env: onlyEnv ? env : { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
     let out = "";
     let err = "";
     p.stdout.on("data", (d) => (out += d).length > 4_000_000 && p.kill("SIGKILL"));

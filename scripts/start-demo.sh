@@ -13,6 +13,11 @@ wait_for() { # url, name
   done
 }
 
+if [ "$SCAN_ONLY" = "1" ]; then
+  # repo scans only: no StudyBuddy and no mock beside the runner, so a scan has the memory to itself
+  exec node --experimental-strip-types --no-warnings "$APP_DIR/runner/server.ts"
+fi
+
 START_MOCK=1 node --experimental-strip-types --no-warnings "$APP_DIR/runner/server.ts" &
 RUNNER_PID=$!
 wait_for http://127.0.0.1:4100/__preflight/health "mock provider"

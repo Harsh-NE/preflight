@@ -1,13 +1,183 @@
 # Preflight
 
-Crash-test your AI app's bill before you ship. Preflight attacks your running app with real HTTP requests,
-through a mock AI provider that counts every token and costs $0, then applies guards you approve and
-re-runs the same attacks to prove the fix.
+**Crash-test your AI app's bill before you ship.** Preflight finds the routes in a Next.js app that call a paid AI
+model, attacks them with real HTTP traffic against a mock AI provider that counts every token and costs **$0**,
+writes the fixes, and attacks again to prove they hold. Every verdict comes from an attack or a deterministic rule,
+never from a model's opinion.
 
-> Status: **phase 3 (discover, prove, fix, verify)**. `preflight scan` reads the code and lists AI routes and cost
-> risks with file and line; `preflight check` attacks them through a $0 mock AI provider and blames a line of code
-> for every failure; `preflight fix` writes the guards into your files for review in your IDE; `preflight verify`
-> re-runs the same attacks and shows before and after.
+- **Live demo:** https://preflight-demo.deployxa.online/run (press *Attack StudyBuddy*: 8 FAIL → 0 FAIL in about 90 s)
+- **Scan your repo:** `<scan service URL>` (paste a public GitHub URL, get findings and a patch)
+- **Video (3 min):** `<video URL>`
+
+## The problem
+
+An AI route without limits is a bill anyone can run up. One script calling a chat endpoint once a second, with no
+rate limit and no output cap, costs about **$231 an hour** at the prices of the model in our sample app, and botnets
+go far faster. OWASP lists this as **Unbounded Consumption**: [LLM10:2025](https://genai.owasp.org/llmrisk/llm10-model-theft),
+moved up to [LLM06:2026](https://genai.owasp.org/llm2026/llm062026-unbounded-consumption/) in the 2026 list, which
+puts cost asymmetry at its center.
+
+The usual protections are simple (a rate limit, an input cap, `max_tokens`, a retry ceiling, stopping generation
+when the user leaves, a sign-in check), but they fail in ways that are hard to see by reading code: a limiter keyed
+on a header the client can forge, a cap set only under a condition, a retry loop with no ceiling, a stream that keeps
+generating after the tab closes. Research on LLM apps finds the same gap: [SpecDetect4LLM](https://arxiv.org/abs/2512.18020)
+reports unbounded generation settings in a large share of open-source LLM systems, and defect studies of LLM apps
+such as [Hydrangea](https://arxiv.org/abs/2407.05138) do not cover cost limits at all. We found no labelled dataset
+of these protections in TypeScript/Next.js code, so we built one (below).
+
+## What Preflight does
+
+```
+scan  ──►  check  ──►  fix  ──►  verify
+reads      attacks     writes    attacks the fixed
+the code   the app     guards    code again
+           ($0 mock)   you       (before / after)
+                       review
+```
+
+| Attack | What it sends | Fails when |
+|---|---|---|
+| Output cap | normal and long chats | any AI call goes out without `max_tokens` |
+| Bot flood | 100 requests from one client | more than the limit are served |
+| Header spoofing | the flood from 10 forged `X-Forwarded-For` IPs | the limiter trusts the forged header |
+| Oversized prompt | a 50,000-character message | it reaches the AI untrimmed |
+| 429 retry storm | the provider answers 429 | one request causes more than 3 AI calls |
+| Zombie stream | the client hangs up mid-answer | generation keeps running |
+
+Each failure is pinned to a line of code, priced (`requests/hour × (prompt + output tokens) × model price + egress
++ compute`, formula shown), and fixed in plain code inside the route (rate limit, route budget, input cap,
+`max_tokens`, `req.signal`, retry ceiling). A key exposed through `NEXT_PUBLIC_` is reported as a manual step: no
+patch can un-leak a key.
+
+**StudyBuddy** (`apps/sample-app`) is a real Next.js app with deliberately unsafe AI routes. On it:
+
+| | before | after `preflight fix` |
+|---|---|---|
+| Failed attacks | 8 | 0 |
+| One bot script, worst case | about $231 / hour | about $2.64 / hour |
+| Forged IPs at any speed | no limit | capped by the route budget |
+
+The `/run` page recomputes these numbers live on every run.
+
+## Three ways to use it
+
+| | What it does | AI review (optional) |
+|---|---|---|
+| **CLI** (`pnpm preflight …`) | `scan` reads the code; `check` starts your app and attacks it against the $0 mock; `fix` writes the guards; `verify` re-attacks | `--ai local` (the fine-tuned model in Ollama; code never leaves your machine), `--ai gemini` (API), or bare `--ai` (local if pulled, else Gemini) |
+| **VS Code extension** | *Check this app* puts failing attacks and AI pointers in the Problems panel; *Fix with review* shows each fix as a Source Control change you accept (✓), decline (✗) or edit | Setting `preflight.ai`: `off`, `local` or `gemini` (key kept in VS Code's secret storage) |
+| **Website** | Paste a public GitHub repo: routes and risky lines, AI pointers, and the exact patch `preflight fix` would write, as a download for `git apply`. It reads code only; it never installs or runs it | Gemini over its API (the server's key, capped per day) |
+
+```bash
+pnpm install
+pnpm preflight check --project apps/sample-app --cmd "pnpm dev"      # attack (add --ai local or --ai gemini)
+pnpm preflight fix --project apps/sample-app                         # write the guards (review them in your IDE)
+pnpm preflight verify --project apps/sample-app                      # attack again: before and after
+```
+
+## The AI layer: a model proposes, code decides
+
+Static rules cannot know every custom wrapper (`withTeamQuota`, `requireCredits`, a helper three files away). So
+Preflight can ask a model where the protections are, but the model can never decide anything:
+
+1. **One contract.** Every model, local or API, gets the same system prompt, the same slice of code (the handler and
+   the helpers it calls, with line numbers) and the same JSON schema (`packages/core/src/slm/spec.json`, sha256
+   `c5c84624…`). It answers with claims: *kind, file, line, quote, value*.
+2. **A deterministic checker** throws out any claim that is not true of the code (`slm/checker.ts`): the file and line
+   must be in the slice, the quote must be on that line and not in a comment, the code there must be that kind of
+   protection (a cap inside the paid call and not under a condition; an `if` that rejects; a bounded loop), a check
+   must come before the AI call, an input check must act on data from the request (followed through variables,
+   destructuring and helper parameters; not the model's own output, stored data or a constant), and a number must be
+   on the line or bound to a named constant. HTTP status codes never count as limits.
+3. **The live attacks judge what is left.** `preflight check` marks each surviving pointer **CONFIRMED** (the attack
+   for its kind was stopped as it says), **REFUTED** (the attack got through) or **UNTESTED**. A pointer is never a
+   PASS; only attacks produce PASS and FAIL. Fixes are written by deterministic code, never by a model.
+
+### The local model
+
+`preflight-reviewer` is Qwen2.5-Coder-1.5B-Instruct fine-tuned with 4-bit QLoRA (Unsloth, LoRA r=16, α=32, lr 2e-4,
+best checkpoint by validation loss) on a free Colab T4, exported to GGUF Q4_K_M (940 MB) and served by Ollama on
+your machine. `preflight model pull` downloads it from a pinned Hugging Face commit and checks its SHA-256 before
+Ollama sees it ([HarshNE/preflight-reviewer-1.5b-gguf](https://huggingface.co/HarshNE/preflight-reviewer-1.5b-gguf)).
+
+**Training data.** Synthetic Next.js routes in seven code styles (one kept for testing only), with protections, removals and misleading decoys
+generated so every label is known by construction, plus a hand-labelled study of **50 public, permissively licensed
+Next.js AI repos** (121 routes, 151 labelled protections; repos without a license were left out). Splits are by
+repository and near-copies stay in one split; 20 repos are held out for testing and were never trained on.
+`dataset-v2-50/` holds the data, licenses (`NOTICE.md`) and the per-repo commit list.
+
+**Held-out results** (409 rows; scored with the checker above; raw answers in `dataset-v2-50/eval/`):
+
+| group | model | pointer precision | pointer recall | negatives clean | false PASS |
+|---|---|---|---|---|---|
+| 20 unseen real repos | v1 (synthetic only) | 90.9% | 51.3% (40/78) | 8/8 | 0 |
+| 20 unseen real repos | **v2 (+ real-repo study)** | **95.9%** | **60.3% (47/78)** | 8/8 | 0 |
+| unseen synthetic style | v1 | 100% | 95.5% | 100% | 0 |
+| unseen synthetic style | **v2** | 100% | **98.7%** | 100% | 0 |
+
+Without fine-tuning, the base model found 6.7% of the protections on 20 of these synthetic rows through the same
+Ollama request; v1 found 100%. Precision is how many kept pointers are right; v2's two wrong ones on real code are definition cases (a
+global daily cap, and a bring-your-own-key check). Input-size checks remain the weakest kind (7 of 29 found), mostly
+because they live in schemas and helpers a slice shows only in part.
+
+## Honest limits
+
+- **Next.js App Router** route handlers only (TypeScript/JavaScript). Pages Router, server actions and other
+  frameworks are not attacked.
+- The written rate limiter keeps its counters **in memory**: right for one long-running server; on serverless hosts
+  each instance counts on its own, so use a shared store (the comment in the fix says so).
+- The limiter keys on the first `X-Forwarded-For` hop; behind a proxy that does not overwrite it, the route budget is
+  what caps forged IPs.
+- The zombie-stream attack measures hang-ups after the first byte; a disconnect before any byte is not tested.
+- The **checker** checks structure and data flow, not meaning: a correct-looking check with the wrong threshold for
+  your product passes it. The live attacks are what catch a protection that does not work.
+- The real-repo test set is small (78 labelled protections in 20 repos) and was labelled by one person; treat ±2
+  points as noise.
+- The local model takes about 25 s per route on a laptop CPU (up to about 2 minutes for long routes); a GPU is far
+  faster. Decoding is greedy with Qwen's default repeat penalty (1.1) in both the evaluation and Ollama.
+- The website reads code only: its AI pointers are UNTESTED until `preflight check` runs on your machine.
+- Dollar figures depend on a dated price table (`packages/core/src/pricing.ts`) and stated attack rates.
+
+## Built with (disclosure)
+
+**Open-source libraries:** TypeScript, [ts-morph](https://github.com/dsherret/ts-morph) (code analysis and patching),
+[zod](https://github.com/colinhacks/zod) (config validation), [js-tiktoken](https://github.com/dqbd/tiktoken) (token
+counting in the mock), [commander](https://github.com/tj/commander.js) (CLI), [tsx](https://github.com/privatenumber/tsx)
+(tests), Next.js, React and the `openai` SDK (the StudyBuddy sample app), `@types/vscode` and
+[`@vscode/vsce`](https://github.com/microsoft/vscode-vsce) (the extension). Node.js runs the engine with its built-in
+type stripping.
+
+**Model training and serving:** [Unsloth](https://github.com/unslothai/unsloth), PyTorch, Hugging Face
+Transformers, TRL and Datasets, llama.cpp (GGUF export, through Unsloth), [Ollama](https://ollama.com), Hugging Face
+Hub (model hosting), Google Colab (free T4 GPU). Base model:
+[Qwen2.5-Coder-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct) (Apache-2.0), loaded as
+`unsloth/Qwen2.5-Coder-1.5B-Instruct`.
+
+**APIs:** Google Gemini API (optional AI review on the CLI, the extension and the website), GitHub (repository
+search for the study, and cloning public repos for the website scan), Hugging Face (model download).
+
+**Data:** 50 public GitHub repositories under MIT, Apache-2.0, BSD, ISC, MPL-2.0, Unlicense, 0BSD or CC0 licenses,
+listed with commits in `dataset-v2-50/repos.json` and credited in `dataset-v2-50/NOTICE.md`. Model prices from the
+providers' public price pages, dated in `pricing.ts`.
+
+**Hosting:** Deployxa (the `/run` demo and the scan service, from this repo's Dockerfile).
+
+**Video:** the pitch video is drawn with cairo and encoded with FFmpeg; its narration is synthesized with
+[Piper](https://github.com/rhasspy/piper) using the `en-us-lessac-medium` voice (trained on the Lessac Blizzard
+2013 data, used here non-commercially).
+
+**Templates:** none. The sample app, the runner page and the extension were written for this project.
+
+**AI tools:** Claude (Anthropic) was used as a coding and writing assistant throughout: code, tests, the dataset
+tooling, the training notebooks, the labelling workflow and this README, with every change reviewed and run by the
+author. Gemini is used at run time as described above. The fine-tuned reviewer is the project's own model.
+
+## License
+
+MIT. The dataset folders carry the licenses of the repositories they quote (`dataset-v2-50/NOTICE.md`).
+
+---
+
+# Reference: setup and commands
 
 ## Repository layout
 
@@ -79,21 +249,22 @@ Severity: CRITICAL (exposed key) · FAIL · WARN (protection only under a condit
 Files that do not parse are listed as skipped; calls it could not follow are listed under NOT FOLLOWED.
 Exit 1 when anything is CRITICAL or FAIL.
 
-### Optional: AI review with Gemini (`--ai`)
+### Optional: AI review with Gemini (`--ai gemini`)
 
-For code the patterns cannot settle (custom wrappers, guards that only apply sometimes), Preflight can ask Gemini.
-Only the flagged files are sent, keys are masked, `.env` files are never sent, and every answer must quote the
-exact line it relies on, or it is thrown away. AI answers can only add REVIEW items; they never mark anything safe.
+The same review the local model does, answered by Gemini over its API: each AI route's slice (the handler and the
+helpers it calls) goes out with the same prompt contract (`slm/spec.json`), keys masked in every code line, and the
+answer goes through the same checker as the local model's. AI answers can only add REVIEW pointers; `preflight check`
+then confirms or refutes each one with the live attack for its kind.
 
 ```bash
-export GEMINI_API_KEY=your-key-here           # Git Bash; never commit it
-pnpm preflight scan apps/sample-app --ai-dry-run   # see what would be sent, send nothing
-pnpm preflight scan apps/sample-app --ai
-pnpm preflight check --project apps/sample-app --cmd "pnpm dev" --ai
+export GEMINI_API_KEY=your-key-here                         # Git Bash; never commit it
+pnpm preflight scan apps/sample-app --ai gemini --ai-dry-run   # see what would be sent, send nothing
+pnpm preflight scan apps/sample-app --ai gemini
+pnpm preflight check --project apps/sample-app --cmd "pnpm dev" --ai gemini
 ```
 
-Model: `gemini-3.6-flash` by default; change it with `--ai-model` or `PREFLIGHT_AI_MODEL`.
-Answers are cached in `<project>/.preflight/ai-cache.json` (ignored by git).
+Model: `gemini-3.6-flash` by default; change it with `--ai-model` or `PREFLIGHT_AI_MODEL`. A bare `--ai` picks the
+local model when it is pulled, else Gemini when `GEMINI_API_KEY` is set; `--ai off` turns the review off.
 
 ### Optional: local review model (`--ai local`, runs on your machine)
 
@@ -114,7 +285,7 @@ pnpm preflight slices --project apps/sample-app   # exactly what the model reads
 `resolve/<40-char commit>` address, the file must match its SHA-256 before Ollama sees it, and the model
 must have been trained on this Preflight's prompt spec (`spec_sha256`). The Modelfile is written from
 `dataset/spec.json`. Already downloaded it (e.g. from Drive)? `pnpm preflight model pull --from-file
-preflight-reviewer-q4_k_m.gguf`; the hash is still checked.
+preflight-reviewer-v2-q4_k_m.gguf`; the hash is still checked.
 
 Every claim the model makes is checked before you see it:
 
@@ -136,7 +307,7 @@ Measure it yourself (base and fine-tuned through the same Ollama request, schema
 ```bash
 ollama pull qwen2.5-coder:1.5b-instruct-q4_K_M
 pnpm preflight model eval --data dataset/test.jsonl \
-  --model qwen2.5-coder:1.5b-instruct-q4_K_M --model preflight-reviewer:cbbd1f33085f --out eval.json
+  --model qwen2.5-coder:1.5b-instruct-q4_K_M --model preflight-reviewer:685f383cb23b --out eval.json
 ```
 
 Held-out test set (371 rows; train and test share no base; scored from the Colab run, replayed through
@@ -341,6 +512,26 @@ How it is built (one container, 512 MB):
   `vercel/ai-chatbot` and `mckaywrigley/chatbot-ui` (commit and date shown). On a bigger plan set `REPO_SCAN=1`; it
   then also refuses a scan when the container lacks the memory, instead of crashing.
 
+### Scan-only deployment (the website's "paste a URL")
+
+The same image runs as a second, scan-only service where a scan has the memory to itself (runner alone plus one scan
+peaks at about 320 MB, under 512 MB). In Deployxa create a second project from the same repo and set:
+
+| Variable | Value |
+|---|---|
+| `SCAN_ONLY` | `1` (no StudyBuddy and no attack runs; `/` opens the scan page) |
+| `GEMINI_API_KEY` | your key, in the dashboard only (optional: without it the scan, findings and patch still work) |
+| `SCAN_AI_DAILY` | AI-reviewed scans per day, default `100` (each sends at most 8 route slices) |
+| `DEMO_URL` | the demo's `/run` address, linked from the scan page |
+
+On the demo project set `SCAN_URL` to the scan service's address, and the demo page links visitors there.
+
+What a hosted scan does: shallow clone with symlinks off (a link in the repo cannot point the scanner at server files),
+read the code in a memory-capped child process that gets no secrets except the AI key, mask keys in each slice before
+it goes to Gemini, check every answer with Preflight's checker, plan the fixes with the same code as `preflight fix`
+and return them as a patch `git apply` accepts, then delete the clone. AI pointers are marked UNTESTED there: only
+`preflight check` on your machine runs the attacks that confirm or refute them.
+
 Run it locally (three terminals, from the repo root):
 
 ```bash
@@ -348,19 +539,6 @@ node --experimental-strip-types apps/web-runner/build-fixed.ts       # writes ap
 cd apps/sample-app && PORT=3001 OPENAI_BASE_URL=http://127.0.0.1:4100/v1 npx next dev -p 3001
 cd apps/web-runner && START_MOCK=1 node --experimental-strip-types server.ts   # then open http://localhost:3000/run
 ```
-
-## 7. What to report back
-
-Send the spike's three result lines from **both** runs (local and Deployxa). The three outcomes mean:
-
-| Result | Meaning | Next step |
-| --- | --- | --- |
-| Vulnerable FAIL, fix PASS | The probe works on this platform | Go to phase 1 |
-| Both FAIL | The host does not pass client disconnects to `req.signal` | Platform finding; show the zombie probe locally in the video |
-| Vulnerable PASS | The host or a proxy ended the stream another way | Send the output; we adjust the sample route |
-
-Also note whether streamed text in the browser arrives word by word or all at once on Deployxa
-(all at once means the host buffers streaming responses).
 
 ## Safety
 

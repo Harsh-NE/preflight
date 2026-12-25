@@ -122,7 +122,16 @@ export function renderReport(r: CheckReport, opts: { color: boolean }): string {
       if (pr.cause) lines.push(dim(`        ${" ".repeat(width)}  cause: ${pr.cause.file}:${pr.cause.line}  ${pr.cause.source === "ai" ? "[AI] " : ""}${pr.cause.message}`));
     }
     const isCause = (f: ScanFinding) => route.probes.some((x) => x.cause?.line === f.line && x.cause?.file === f.file && x.cause?.message === f.message);
-    const reviews = (route.findings ?? []).filter((f) => (f.severity === "review" || f.severity === "warn") && !isCause(f));
+    const proven = (route.findings ?? []).filter((f) => f.source === "ai" && f.proof);
+    if (proven.length) {
+      lines.push(dim("  AI pointers, put to the live attacks (a pointer is never a PASS):"));
+      const VERDICT = { confirmed: p.c("32;1", "CONFIRMED"), refuted: p.c("31;1", "REFUTED  "), untested: p.dim("UNTESTED ") };
+      for (const f of proven) {
+        const what = f.claim ? f.claim.kind.replace(/_/g, " ") + (f.claim.value !== null ? ` ${f.claim.value.toLocaleString("en-US")}` : "") : f.failureId;
+        lines.push(`    ${VERDICT[f.proof!.verdict]}  ${f.file}:${f.line}  ${what}: ${f.proof!.evidence}`);
+      }
+    }
+    const reviews = (route.findings ?? []).filter((f) => (f.severity === "review" || f.severity === "warn") && !isCause(f) && !f.proof);
     if (reviews.length) {
       lines.push(dim("  static notes:"));
       lines.push(...discoverLines(p, reviews, { showPass: false }).map((l) => "  " + l));

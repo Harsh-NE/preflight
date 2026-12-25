@@ -8,6 +8,7 @@ import type { ScanFinding, ScanResult } from "../discover/types.ts";
 import type { FailureId } from "../types.ts";
 import { checkAnswer, parseSliceView, type CheckedClaim, type ClaimKind, type DropReason } from "./checker.ts";
 import { ollamaChat } from "./ollama.ts";
+import { maskSlice } from "./gemini.ts";
 import { messagesFor, sliceProject } from "./slice.ts";
 
 export const KIND_TO_FAILURE: Record<ClaimKind, FailureId> = {
@@ -51,7 +52,17 @@ export interface LocalReviewOutcome {
 export async function localReview(
   scan: ScanResult,
   project: string,
-  opts: { model: string; host?: string; log?: (s: string) => void; chat?: typeof ollamaChat; proposalsFile?: string },
+  opts: {
+    model: string;
+    host?: string;
+    log?: (s: string) => void;
+    chat?: typeof ollamaChat;
+    proposalsFile?: string;
+    /** The chat sends slices off this machine (an API model): secrets are masked, and the checker reads the masked text. */
+    remote?: boolean;
+    /** Stop after this many slices (a hosted scan's budget). */
+    maxSlices?: number;
+  },
 ): Promise<LocalReviewOutcome> {
   const started = Date.now();
   const chat = opts.chat ?? ollamaChat;
@@ -60,7 +71,8 @@ export async function localReview(
   const out: LocalReviewOutcome = { model: opts.model, routes: slices.length, added: [], dropped: [], errors: [], proposals: [], tokens: { input: 0, output: 0 }, ms: 0 };
   const unproven: { route: string; claim: CheckedClaim }[] = [];
   let n = 0;
-  for (const slice of slices) {
+  for (const slice of slices.slice(0, opts.maxSlices ?? slices.length)) {
+    const user = opts.remote ? maskSlice(slice.user) : slice.user;
     let raw: string;
     try {
       const r = await chat(opts.model, messagesFor(slice), { host: opts.host });
@@ -73,7 +85,7 @@ export async function localReview(
       if (out.errors.length >= 2 && out.errors.every((x) => x.error === out.errors[0].error)) break;
       continue;
     }
-    const res = checkAnswer(raw, parseSliceView(slice.user));
+    const res = checkAnswer(raw, parseSliceView(user));
     for (const d of res.dropped) out.dropped.push({ route: slice.route, ...d });
     if (!res.validJson || !res.validSchema) out.dropped.push({ route: slice.route, claim: raw.slice(0, 200), reason: "bad_claim_keys" });
     for (const c of res.surviving) {
@@ -92,8 +104,9 @@ export async function localReview(
         line: c.line,
         quote: c.quote,
         reviewOf: staticFinding?.id,
+        claim: { kind: c.kind, value: c.value },
         message:
-          `local model: ${LABEL[c.kind]} (quote ✓, code ✓${value})` +
+          `${opts.remote ? `AI (${opts.model})` : "local model"}: ${LABEL[c.kind]} (quote ✓, code ✓${value})` +
           (staticFinding ? ". The static scan could not prove it; the live attack decides." : proven ? ". The static scan agrees." : "."),
       });
       if (!proven) unproven.push({ route: slice.route, claim: c });

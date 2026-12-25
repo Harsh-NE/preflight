@@ -33,7 +33,7 @@ const SYSTEM = [
   "If the files do not show the answer, use kind \"unknown\". Describe what the code does; do not judge whether it is safe.",
 ].join(" ");
 
-const SECRET = /\b(sk-(?:proj-)?[A-Za-z0-9_-]{16,}|sk-ant-[A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z_-]{30,}|AKIA[0-9A-Z]{16}|[sr]k_live_[0-9a-zA-Z]{16,}|[A-Za-z0-9+/_-]{40,})\b/g;
+export const SECRET = /\b(sk-(?:proj-)?[A-Za-z0-9_-]{16,}|sk-ant-[A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z_-]{30,}|AKIA[0-9A-Z]{16}|[sr]k_live_[0-9a-zA-Z]{16,}|[A-Za-z0-9+/_-]{40,})\b/g;
 
 export interface TriageItem {
   findingId: string;
@@ -124,13 +124,23 @@ function resolveImport(root: string, fromFile: string, spec: string): string | n
   return null;
 }
 
-const mask = (t: string) => t.replace(SECRET, "[MASKED]");
+export const mask = (t: string) => t.replace(SECRET, "[MASKED]");
 const numbered = (t: string) => t.split("\n").map((l, i) => `${String(i + 1).padStart(4)} | ${l}`).join("\n");
 
 function promptFor(item: TriageItem): string {
   const files = item.files.map((f) => `=== FILE ${f.file} ===\n${numbered(mask(f.text))}`).join("\n\n");
   return `${files}\n\n=== QUESTION ===\n${item.question}`;
 }
+
+/** The checked-pointer kind an answer names, so the live attack for that kind can confirm or refute it. */
+const POINTER_KIND: Partial<Record<(typeof KINDS)[number], import("./types.ts").PointerKind>> = {
+  rate_limiter: "rate_limit",
+  auth_check: "auth_gate",
+  input_limit: "input_check",
+  output_cap: "output_cap",
+  retry_ceiling: "retry_bound",
+  abort_signal: "abort_signal",
+};
 
 type Answer = { kind: (typeof KINDS)[number]; applies: string; keyedOn: string; file: string; line: number; quote: string; explanation: string };
 
@@ -237,6 +247,7 @@ export async function aiTriage(scan: ScanResult, opts: TriageOptions): Promise<T
       line: answer.line,
       quote: answer.quote.trim(),
       reviewOf: base?.id,
+      ...(POINTER_KIND[answer.kind] ? { claim: { kind: POINTER_KIND[answer.kind]!, value: null } } : {}),
       message:
         `AI: ${answer.kind.replace(/_/g, " ")} (${answer.applies})${keyed ? `, keyed on ${keyed}` : ""}: ${answer.explanation.slice(0, 200)}` +
         (spoofable ? " The key is a header the client can forge; the header-spoofing probe will test it." : ""),

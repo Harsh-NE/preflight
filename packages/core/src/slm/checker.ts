@@ -36,7 +36,9 @@ export type DropReason =
   | "value_missing"
   | "value_not_in_slice"
   | "value_mismatch"
-  | "not_in_ai_call";
+  | "not_in_ai_call"
+  | "not_request_input"
+  | "value_unbound";
 
 export interface CheckResult {
   validJson: boolean;
@@ -127,6 +129,7 @@ export function checkAnswer(raw: string, view: SliceView): CheckResult {
     const sf = sfOf(cl.file);
     const ast = astCheck(cl.kind, sf, cl.line, view);
     if (ast) return drop(ast);
+    if (cl.kind === "input_check" && !checksRequestInput(sf, cl.line, view)) return drop("not_request_input");
     if (["rate_limit", "input_check", "auth_gate"].includes(cl.kind)) {
       // only within one function: file order is not run order across functions
       const fn = enclosingFunction(sf, cl.line);
@@ -142,8 +145,11 @@ export function checkAnswer(raw: string, view: SliceView): CheckResult {
       if (onLine.size || property) {
         if (!onLine.has(cl.value)) return drop(onLine.size ? "value_mismatch" : "value_not_in_slice");
         valueCheck = "line";
-      } else if (numberWritten(codeText(view), cl.value)) valueCheck = "slice";
-      else return drop("value_not_in_slice");
+      } else if (numberWritten(codeText(view), cl.value)) {
+        // elsewhere in the slice, a limit is a named value or a limiter's argument, not any number (`.slice(0, 28)`)
+        if (!numberBound(codeText(view), cl.value)) return drop("value_unbound");
+        valueCheck = "slice";
+      } else return drop("value_not_in_slice");
     }
     seen.add(key);
     out.surviving.push({ ...cl, valueCheck });
@@ -228,9 +234,16 @@ function fileOf(sf: SourceFile, view: SliceView): string {
   return fileNames.get(sf) ?? [...view.files.keys()][0];
 }
 
-/** The slice's code without its line-number prefixes (so "27| " is not a number in the code). */
+/**
+ * The slice's code without its line-number prefixes (so "27| " is not a number in the code), and
+ * without HTTP statuses (`status: 429`, `error(429, …)`): a status code is never the limit.
+ */
 function codeText(view: SliceView): string {
-  return [...view.files.values()].map((f) => [...f.values()].join("\n")).join("\n");
+  return [...view.files.values()]
+    .map((f) => [...f.values()].join("\n"))
+    .join("\n")
+    .replace(/["']?status(Code)?["']?\s*:\s*[45]\d\d\b/g, "")
+    .replace(/\b(error|json|respon[sd]\w*|status|reply|send|fail|reject|deny)\w*\(\s*[45]\d\d\b/gi, "$1(");
 }
 
 function enclosingFunction(sf: SourceFile, line: number): Node | undefined {
@@ -273,6 +286,180 @@ function isResponseDetail(n: Node): boolean {
     value >= 400 && value <= 599 && !!p && (Node.isCallExpression(p) || Node.isNewExpression(p)) &&
     p.getArguments().includes(n) && /(error|json|respon[sd]|status|reply|send|fail|reject|deny)\w*$/i.test(p.getExpression().getText())
   );
+}
+
+/**
+ * A number written elsewhere in the slice counts as a limit only where it is bound to a name: a declaration
+ * (`const MAX = 20`, `const DAILY = Number(env ?? 2000)`), a property (`limit: 10`), a default (`perMinute = 10`),
+ * or an argument of a limiter-like call (`Ratelimit.fixedWindow(5, "30s")`).
+ */
+function numberBound(text: string, value: number): boolean {
+  const n = String(value).split("").join("_?");
+  const tok = `(?<![\\w.])${n}(?![\\w])`;
+  const forms = [
+    new RegExp(`^\\s*(export\\s+)?(const|let|var)\\s+[^=]+=.*${tok}`),
+    new RegExp(`[\\w"'\\]]\\s*:\\s*${tok}`),
+    new RegExp(`\\b\\w+\\s*=\\s*${tok}`),
+    new RegExp(`(limit|window|bucket|throttl|rate|quota|max|per)\\w*\\s*\\([^)]*${tok}`, "i"),
+  ];
+  // an argument of a string or array method is a position, not a limit
+  const strip = (l: string) => l.replace(/\.(slice|substring|substr|split|splice|toFixed|padStart|padEnd|at|charAt|repeat|indexOf)\([^)]*\)/g, ".$1()");
+  return text.split("\n").map(strip).some((l) => new RegExp(tok).test(l) && forms.some((f) => f.test(l)));
+}
+
+type Source = "request" | "ai" | "stored" | "const" | "unknown";
+const REQUEST_RE = /\b(req|request)\s*\.\s*(json|formData|text|body|nextUrl|headers|url|arrayBuffer|blob)\b|\bsearchParams\b/;
+const STORED_RE = /\bsupabase\b|\bprisma\b|\.from\(\s*['"`]|\bdb\.\w|\b(findUnique|findFirst|findMany|selectFrom)\b|\bredis\b|\bkv\.get\b|\bgetDocs?\b|\bfirestore\b|\bmongo/i;
+const GLOBALS = new Set(["JSON", "Array", "String", "Number", "Math", "Object", "Boolean", "Date", "process", "console", "undefined", "Promise", "Buffer", "encodeURIComponent"]);
+const HANDLER = /^(GET|POST|PUT|PATCH|DELETE|handler|middleware)$/;
+
+/**
+ * Data flow for an input check: what the trimmed or measured value comes from, followed back through
+ * variables, destructuring, `for…of` and helper parameters (their call sites). A check is dropped only
+ * when every source is known not to be the request: the model's own answer, stored data, or a constant.
+ */
+function checksRequestInput(sf: SourceFile, line: number, view: SliceView): boolean {
+  const at = sf.getDescendants().filter((n) => n.getStartLineNumber() === line);
+  const receivers: Node[] = [];
+  for (const n of sf.getDescendants()) {
+    if (!Node.isPropertyAccessExpression(n)) continue;
+    const name = n.getName();
+    const onLine = n.getNameNode().getStartLineNumber() === line;
+    if (!onLine) continue;
+    if (/^(slice|substring)$/.test(name) && Node.isCallExpression(n.getParent())) receivers.push(n.getExpression());
+    if (name === "length" && n.getAncestors().some((a) => Node.isIfStatement(a) && a.getStartLineNumber() === line)) receivers.push(n.getExpression());
+  }
+  if (!receivers.length) return true; // a 413, a schema .max(): not a value flow we follow
+  void at;
+  const sinkLines = view.sinks.filter((x) => x.file === fileOf(sf, view)).map((x) => x.line);
+  const seen = new Set<Node>();
+  const sources = new Set<Source>();
+  for (const r of receivers) for (const s of sourcesOf(r, sf, sinkLines, seen, 0)) sources.add(s);
+  return !sources.size || sources.has("request") || sources.has("unknown");
+}
+
+const flowCache = new WeakMap<Node, Set<Source>>();
+function sourcesOf(expr: Node, sf: SourceFile, sinkLines: number[], seen: Set<Node>, depth: number): Set<Source> {
+  const cached = flowCache.get(expr);
+  if (cached) return cached;
+  // a node already being followed (a cycle) adds nothing; too deep is unknown
+  if (seen.has(expr)) return new Set();
+  if (depth > 8) return new Set(["unknown"]);
+  seen.add(expr);
+  const out = sourcesOfUncached(expr, sf, sinkLines, seen, depth);
+  flowCache.set(expr, out);
+  return out;
+}
+
+function sourcesOfUncached(expr: Node, sf: SourceFile, sinkLines: number[], seen: Set<Node>, depth: number): Set<Source> {
+  const out = new Set<Source>();
+  const start = expr.getStartLineNumber();
+  const end = expr.getEndLineNumber();
+  if (sinkLines.some((l) => l >= start && l <= end) && [expr, ...expr.getDescendants()].some((d) => Node.isCallExpression(d) && sinkLines.includes(d.getStartLineNumber()))) {
+    out.add("ai");
+    return out;
+  }
+  const text = expr.getText();
+  if (REQUEST_RE.test(text)) {
+    out.add("request");
+    return out;
+  }
+  if (STORED_RE.test(text)) {
+    out.add("stored");
+    return out;
+  }
+  const ids = [expr, ...expr.getDescendants()].filter((d) => {
+    if (!Node.isIdentifier(d)) return false;
+    const p = d.getParent();
+    if (p && Node.isPropertyAccessExpression(p) && p.getNameNode() === d) return false;
+    if (p && Node.isCallExpression(p) && p.getExpression() === d) return false;
+    if (p && Node.isPropertyAssignment(p) && p.getNameNode() === d) return false;
+    return !GLOBALS.has(d.getText());
+  });
+  if (!ids.length) {
+    out.add("const");
+    return out;
+  }
+  for (const id of ids) {
+    const name = id.getText();
+    if (name === "req" || name === "request") {
+      out.add("request");
+      continue;
+    }
+    const found = resolve(id, sf, sinkLines, seen, depth);
+    for (const s of found) out.add(s);
+  }
+  return out;
+}
+
+/** The declaration a name refers to at this place: the innermost enclosing scope that declares it. */
+function resolve(id: Node, sf: SourceFile, sinkLines: number[], seen: Set<Node>, depth: number): Set<Source> {
+  const name = id.getText();
+  const out = new Set<Source>();
+  const scopeOf = (d: Node): Node =>
+    Node.isParameterDeclaration(d)
+      ? d.getParent()
+      : d.getAncestors().find((a) => Node.isBlock(a) || Node.isSourceFile(a) || Node.isForOfStatement(a) || Node.isForInStatement(a) || Node.isForStatement(a) || Node.isArrowFunction(a) || Node.isFunctionDeclaration(a) || Node.isFunctionExpression(a) || Node.isMethodDeclaration(a)) ?? sf;
+  const contains = (scope: Node) => scope.getPos() <= id.getPos() && id.getEnd() <= scope.getEnd();
+  const decls = sf.getDescendants().filter(
+    (d) =>
+      (Node.isVariableDeclaration(d) && Node.isIdentifier(d.getNameNode()) && d.getName() === name) ||
+      (Node.isBindingElement(d) && d.getName() === name) ||
+      (Node.isParameterDeclaration(d) && Node.isIdentifier(d.getNameNode()) && d.getName() === name),
+  );
+  const visible = decls.map((d) => ({ d, scope: scopeOf(d) })).filter((x) => contains(x.scope));
+  if (!visible.length) {
+    out.add("unknown");
+    return out;
+  }
+  const inner = Math.max(...visible.map((x) => x.scope.getPos()));
+  for (const { d } of visible.filter((x) => x.scope.getPos() === inner)) {
+    if (Node.isVariableDeclaration(d)) {
+      const init = d.getInitializer();
+      const forOf = d.getAncestors().find((a) => Node.isForOfStatement(a) || Node.isForInStatement(a));
+      const src = init ?? (forOf && (Node.isForOfStatement(forOf) || Node.isForInStatement(forOf)) ? forOf.getExpression() : undefined);
+      if (!src) out.add("unknown");
+      else for (const s of sourcesOf(src, sf, sinkLines, seen, depth + 1)) out.add(s);
+    } else if (Node.isBindingElement(d)) {
+      const decl = d.getAncestors().find(Node.isVariableDeclaration);
+      const par = d.getAncestors().find(Node.isParameterDeclaration);
+      const init = decl?.getInitializer();
+      if (init) for (const s of sourcesOf(init, sf, sinkLines, seen, depth + 1)) out.add(s);
+      else if (par) for (const s of paramSources(par, sf, sinkLines, seen, depth)) out.add(s);
+      else out.add("unknown");
+    } else if (Node.isParameterDeclaration(d)) for (const s of paramSources(d, sf, sinkLines, seen, depth)) out.add(s);
+  }
+  return out;
+}
+
+/** A parameter: the request in a route handler, else whatever its call sites in the slice pass. */
+function paramSources(p: import("ts-morph").ParameterDeclaration, sf: SourceFile, sinkLines: number[], seen: Set<Node>, depth: number): Set<Source> {
+  const out = new Set<Source>();
+  const fn = p.getParent();
+  const type = p.getTypeNode()?.getText() ?? "";
+  let fname = "";
+  if (Node.isFunctionDeclaration(fn)) fname = fn.getName() ?? "";
+  else if ((Node.isArrowFunction(fn) || Node.isFunctionExpression(fn)) && Node.isVariableDeclaration(fn.getParent())) fname = (fn.getParent() as import("ts-morph").VariableDeclaration).getName();
+  if (HANDLER.test(fname) || /\b(Next)?Request\b/.test(type)) {
+    out.add("request");
+    return out;
+  }
+  if (!fname || !Node.isFunctionDeclaration(fn) && !Node.isArrowFunction(fn) && !Node.isFunctionExpression(fn)) {
+    out.add("unknown");
+    return out;
+  }
+  const index = (fn as import("ts-morph").FunctionDeclaration).getParameters().indexOf(p);
+  const calls = sf.getDescendants().filter((c) => Node.isCallExpression(c) && c.getExpression().getText() === fname) as import("ts-morph").CallExpression[];
+  if (!calls.length) {
+    out.add("unknown");
+    return out;
+  }
+  for (const c of calls) {
+    const arg = c.getArguments()[index];
+    if (!arg) out.add("unknown");
+    else for (const s of sourcesOf(arg, sf, sinkLines, seen, depth + 1)) out.add(s);
+  }
+  return out;
 }
 
 function numberWritten(text: string, value: number): boolean {

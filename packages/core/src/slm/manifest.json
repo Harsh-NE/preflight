@@ -5,8 +5,8 @@
   "base_model": "unsloth/Qwen2.5-Coder-1.5B-Instruct",
   "quantization": "Q4_K_M",
   "hf_repo": "HarshNE/preflight-reviewer-1.5b-gguf",
-  "commit_sha": "45e1902a3f1a12ec5f00ad23c062e43ff427384d",
-  "filename": "preflight-reviewer-q4_k_m.gguf",
-  "sha256": "cbbd1f33085f8bdc930ba1349734e4731f3e9d8858de9fe3864f2e49b7739f21",
-  "download_url": "https://huggingface.co/HarshNE/preflight-reviewer-1.5b-gguf/resolve/45e1902a3f1a12ec5f00ad23c062e43ff427384d/preflight-reviewer-q4_k_m.gguf"
+  "commit_sha": "8ca7b001af271f6f41d093aa5e61ff654c478385",
+  "filename": "preflight-reviewer-v2-q4_k_m.gguf",
+  "sha256": "685f383cb23b330449e112a63843aa78bcb649e5d6cd1fa6b913efe8e1c0e035",
+  "download_url": "https://huggingface.co/HarshNE/preflight-reviewer-1.5b-gguf/resolve/8ca7b001af271f6f41d093aa5e61ff654c478385/preflight-reviewer-v2-q4_k_m.gguf"
 }

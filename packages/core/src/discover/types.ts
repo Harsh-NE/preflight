@@ -17,6 +17,20 @@ export interface ScanFinding {
   quote?: string;
   /** For an AI answer: the id of the static finding it reviewed. */
   reviewOf?: string;
+  /** For an AI answer: what it claims protects the route, and the limit it names (numeric kinds). */
+  claim?: { kind: PointerKind; value: number | null };
+  /** For an AI answer, after a live check: what the attack for that kind showed. Never a PASS by itself. */
+  proof?: PointerProof;
+}
+
+export type PointerKind = "output_cap" | "rate_limit" | "input_check" | "abort_signal" | "retry_bound" | "auth_gate";
+
+export interface PointerProof {
+  /** confirmed: the attack was stopped as the pointer says; refuted: it got through; untested: this run could not tell. */
+  verdict: "confirmed" | "refuted" | "untested";
+  /** The attack that decided it. */
+  probe: string;
+  evidence: string;
 }
 
 export interface SinkRef {
