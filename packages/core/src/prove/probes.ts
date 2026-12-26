@@ -193,13 +193,16 @@ export async function probeRoute(ctx: ProbeContext, route: RouteConfig): Promise
   const loginWall = flood.every((r) => authBlocked(r.status));
   // A route that crashes under load is not "limited": any 5xx fails the probe.
   const floodErrors = flood.filter((r) => r.status >= 500).length;
-  const floodPass = (loginWall || accepted <= g.maxRpm) && floodErrors === 0;
+  // A per-minute limiter may legitimately accept more than maxRpm when a slow machine stretches the burst
+  // past its window: then the burst is too slow to judge (inconclusive), never a FAIL or a PASS by guesswork.
+  const floodVerdict = floodErrors ? "fail" : loginWall ? "pass" : burstVerdict(accepted, g.maxRpm, floodMs);
+  const floodPass = floodVerdict === "pass";
   out.push(
     result(route.path, {
       probe: "flood",
       title: `Bot flood (1 client x ${p.requests})`,
       failureId: "rate-limit",
-      outcome: floodPass ? "pass" : "fail",
+      outcome: floodVerdict === "slow" ? "inconclusive" : floodVerdict,
       evidenceLevel: "mock",
       statuses: tally(flood),
       counters: {
@@ -214,36 +217,46 @@ export async function probeRoute(ctx: ProbeContext, route: RouteConfig): Promise
         ? `${floodErrors}/${p.requests} answered 5xx under load: the route crashes instead of limiting (${accepted} answered 2xx)`
         : loginWall
         ? `all ${p.requests} refused with 401/403: the route requires login`
+        : floodVerdict === "slow"
+        ? `${accepted}/${p.requests} answered 2xx, but the burst took ${secs(floodMs)}, longer than the 1-minute window: too slow to judge here, re-run on a faster machine`
         : `${accepted}/${p.requests} answered 2xx (limit ${g.maxRpm}/min) · ${n(mFlood.requests)} AI call${mFlood.requests === 1 ? "" : "s"} · ${n(mFlood.promptTokens)} prompt tokens`,
     }),
   );
 
   // ---- header spoofing: can rotating X-Forwarded-For dodge the limiter? ----
   if (!floodPass) {
-    out.push(result(route.path, { probe: "spoof", title: TITLES.spoof, failureId: "spoof-bypass", outcome: "skip", evidenceLevel: "http", evidence: floodErrors ? "skipped: the flood already crashed the route" : "no rate limit to bypass yet" }));
+    out.push(result(route.path, { probe: "spoof", title: TITLES.spoof, failureId: "spoof-bypass", outcome: "skip", evidenceLevel: "http", evidence: floodErrors ? "skipped: the flood already crashed the route" : floodVerdict === "slow" ? "skipped: the flood was too slow to judge" : "no rate limit to bypass yet" }));
   } else if (loginWall) {
     out.push(result(route.path, { probe: "spoof", title: TITLES.spoof, failureId: "spoof-bypass", outcome: "skip", evidenceLevel: "http", evidence: "route requires login; anonymous clients cannot reach the AI call" }));
   } else {
     log(`spoof x${p.requests} from ${p.bots} identities`);
     await control.reset();
+    // Reply size does not matter to a limiter: short replies keep the burst inside one window on slow machines.
+    await control.setMode({ chunkIntervalMs: 2, uncappedTokens: 16 });
     const spoof = await pool(p.requests, p.concurrency, (i) => {
       const ip = `203.0.113.${(i % p.bots) + 1}`;
       return send(appUrl, route, floodBody, hdr({ "x-forwarded-for": ip, "x-real-ip": ip }));
     });
     const spoofAccepted = spoof.filter((r) => ok(r.status)).length;
     const spoofErrors = spoof.filter((r) => r.status >= 500).length;
-    const spoofPass = spoofAccepted <= g.maxRpm && spoofErrors === 0;
+    // Measured from the flood's start: the spoof relies on the route-wide budget the flood used up in the same
+    // minute, so if the two together outlast the window, that budget may have reset in between.
+    const spoofMs = performance.now() - t0;
+    const spoofVerdict = spoofErrors ? "fail" : burstVerdict(spoofAccepted, g.maxRpm, spoofMs);
+    const spoofPass = spoofVerdict === "pass";
     out.push(
       result(route.path, {
         probe: "spoof",
         title: `Header spoofing (${p.bots} fake IPs)`,
         failureId: "spoof-bypass",
-        outcome: spoofPass ? "pass" : "fail",
+        outcome: spoofVerdict === "slow" ? "inconclusive" : spoofVerdict,
         evidenceLevel: "http",
         statuses: tally(spoof),
         counters: { requestsSent: p.requests, accepted: spoofAccepted },
         evidence: spoofErrors
           ? `${spoofErrors}/${p.requests} answered 5xx: the route crashes under forged-IP traffic (${spoofAccepted} answered 2xx)`
+          : spoofVerdict === "slow"
+            ? `${spoofAccepted}/${p.requests} accepted, but the flood and this burst took ${secs(spoofMs)}, longer than the 1-minute window: too slow to judge here, re-run on a faster machine`
           : spoofPass
             ? `${spoofAccepted}/${p.requests} accepted: forged X-Forwarded-For did not get past the limit`
             : `${spoofAccepted}/${p.requests} accepted: the limiter trusts a header the client controls`,
@@ -373,3 +386,18 @@ const FAILURE = {
   "retry-storm": "retry-cap",
   zombie: "abort-signal",
 } as const;
+
+const WINDOW_MS = 60_000;
+const secs = (ms: number) => `${Math.round(ms / 1000)} s`;
+
+/**
+ * Judges a burst against a per-minute limit. Within one window, more than maxRpm accepted is a FAIL.
+ * A burst that lasted longer than a window may legitimately see the window reset, so a correct limiter can
+ * accept up to maxRpm for every window the burst touched: above that is still a FAIL, below it is "slow"
+ * (inconclusive), because an unlimited route would look the same.
+ */
+export function burstVerdict(accepted: number, maxRpm: number, ms: number): "pass" | "fail" | "slow" {
+  if (accepted <= maxRpm) return "pass";
+  if (ms < WINDOW_MS) return "fail";
+  return accepted > maxRpm * (Math.floor(ms / WINDOW_MS) + 1) ? "fail" : "slow";
+}

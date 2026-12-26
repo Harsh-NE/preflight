@@ -5,7 +5,7 @@ model, attacks them with real HTTP traffic against a mock AI provider that count
 writes the fixes, and attacks again to prove they hold. Every verdict comes from an attack or a deterministic rule,
 never from a model's opinion.
 
-- **Live demo:** https://preflight-demo.deployxa.online/run (press *Attack StudyBuddy*: 8 FAIL → 0 FAIL in about 90 s)
+- **Live demo:** https://preflight-demo.deployxa.online/run (press *Attack StudyBuddy*: 8 failed attacks → 1, worst-case bill $232 → under $3 an hour, in about 3 minutes)
 - **Scan your repo:** `<scan service URL>` (paste a public GitHub URL, get findings and a patch)
 - **Video (3 min):** `<video URL>`
 
@@ -49,14 +49,19 @@ Each failure is pinned to a line of code, priced (`requests/hour × (prompt + ou
 `max_tokens`, `req.signal`, retry ceiling). A key exposed through `NEXT_PUBLIC_` is reported as a manual step: no
 patch can un-leak a key.
 
-**StudyBuddy** (`apps/sample-app`) is a real Next.js app with deliberately unsafe AI routes. On it:
+**StudyBuddy** (`apps/sample-app`) is a real Next.js app with deliberately unsafe AI routes. On the deployed demo
+(runs on 2026-12-26):
 
 | | before | after `preflight fix` |
 |---|---|---|
-| Failed attacks | 8 | 0 |
-| One bot script, worst case | about $231 / hour | about $2.64 / hour |
-| Forged IPs at any speed | no limit | capped by the route budget |
+| Failed attacks | 8 | 1 |
+| One bot script, worst case | $232 / hour | $2.87–$2.94 / hour |
+| Forged IPs at any speed | no limit | at most about $5.80 / hour (route budget 40/min) |
 
+The one attack still failing is honest: forged IPs on the chat route. The guard limits each client to 20 requests a
+minute and the whole route to 40, so 30 requests from 10 forged IPs fit inside a fresh minute of the route budget.
+Preflight reports it with the fix: lower `routeRpm`, or key the limit on signed-in users. (On a fast laptop the flood
+attack has usually used up that minute's budget first, so the same check can pass there; the deployed box is slower.)
 The `/run` page recomputes these numbers live on every run.
 
 ## Three ways to use it
@@ -161,9 +166,9 @@ providers' public price pages, dated in `pricing.ts`.
 
 **Hosting:** Deployxa (the `/run` demo and the scan service, from this repo's Dockerfile).
 
-**Video:** the pitch video is drawn with cairo and encoded with FFmpeg; its narration is synthesized with
-[Piper](https://github.com/rhasspy/piper) using the `en-us-lessac-medium` voice (trained on the Lessac Blizzard
-2013 data, used here non-commercially).
+**Video:** the pitch video is drawn with cairo and encoded with FFmpeg; the live-demo part is real screenshots of the
+deployed site. Its narration is synthesized with [Kokoro-82M](https://github.com/hexgrad/kokoro) (Apache-2.0 weights,
+run through [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx)), voice `af_heart`.
 
 **Templates:** none. The sample app, the runner page and the extension were written for this project.
 
@@ -492,8 +497,8 @@ refuses to start if a file changed after the plan was made. Settings: `preflight
 ## 6b. The hosted `/run` page (Phase 4)
 
 `https://<your-app>/run` lets anyone watch the whole loop without installing anything: it attacks StudyBuddy's three
-AI routes, then the same attacks on the routes `preflight fix` wrote, and shows before and after (8 FAIL to 0 FAIL,
-about $231/hour to $2.64/hour at gpt-6-luna prices, in about 90 seconds). Everything else on the domain is StudyBuddy.
+AI routes, then the same attacks on the routes `preflight fix` wrote, and shows before and after (8 failed attacks to 1,
+about $232/hour to under $3/hour at gpt-6-luna prices, in about 3 minutes). Everything else on the domain is StudyBuddy.
 
 How it is built (one container, 512 MB):
 
